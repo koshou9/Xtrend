@@ -8,6 +8,7 @@ import { SettingsView } from "./Settings";
 import { StarMap } from "./StarMap";
 import { GrokAssistant } from "./GrokAssistant";
 import { ImageReader } from "./ImageReader";
+import { MediaDialog } from "./MediaDialog";
 import { RankingSettings } from "./RankingSettings";
 import { TweetConnection } from "./TweetConnection";
 import { usePalette } from "./palette";
@@ -94,7 +95,15 @@ export function App({
         <GrokAssistant model={model} tweet={modal.tweet} />
       )}
       {modal?.type === "image" && (
-        <ImageReader model={model} photos={modal.photos} index={modal.index} />
+        <ImageReader
+          model={model}
+          photos={modal.photos}
+          index={modal.index}
+          tweet={modal.tweet}
+        />
+      )}
+      {modal?.type === "media" && (
+        <MediaDialog model={model} tweet={modal.tweet} />
       )}
       {modal?.type === "saved" && (
         <SavedDialog model={model} tweet={modal.tweet} />

@@ -1,5 +1,10 @@
-import type { Tweet } from "../core/types";
-import { profileImageURL } from "../core/images";
+import type { MediaItem, Tweet } from "../core/types";
+import {
+  mediaImageURL,
+  profileImageURL,
+  variantLabel,
+  videoMediaURL,
+} from "../core/images";
 export const ARTICLE = 'article[data-testid="tweet"]';
 // A rescan of unchanged page text is not a new view-count observation.
 const viewReadings = new WeakMap<
@@ -35,6 +40,14 @@ export function parseViewGroupCount(label: string): number | null {
     /(?:^|[、·;]|,\s+)\s*((?:\d{1,3}(?:,\d{3})+|\d+))\s*(?:views?\b|次(?:观看|查看|瀏覽|浏览)|件の表示|回表示)/i,
   );
   return match ? parseExactCount(match[1]!) : null;
+}
+function inQuotedTweet(el: Element, article: Element): boolean {
+  const link = el.closest?.('[role="link"]');
+  return (
+    !!link &&
+    link !== article &&
+    !!link.querySelector('time, [data-testid="User-Name"]')
+  );
 }
 export function readArticle(article: Element): Tweet | null {
   const id = tweetId(article),
@@ -76,14 +89,84 @@ export function readArticle(article: Element): Tweet | null {
       '[data-testid="tweetPhoto"] img',
     ),
   ]
-    .map((image) => image.currentSrc || image.src)
-    .filter((url) => {
+    .filter((image) => {
+      if (inQuotedTweet(image, article)) return false;
+      if (
+        image.closest?.(
+          '[data-testid="videoPlayer"], [data-testid="videoComponent"]',
+        ) ||
+        image
+          .closest?.('[data-testid="tweetPhoto"]')
+          ?.querySelector?.(
+            'video, [data-testid="videoPlayer"], [data-testid="videoComponent"]',
+          )
+      )
+        return false;
       try {
-        return new URL(url).hostname === "pbs.twimg.com";
+        const parsed = new URL(image.currentSrc || image.src);
+        return (
+          parsed.protocol === "https:" &&
+          parsed.hostname === "pbs.twimg.com" &&
+          parsed.pathname.startsWith("/media/")
+        );
       } catch {
         return false;
       }
+    })
+    .map((image) => image.currentSrc || image.src);
+  const media: MediaItem[] = photos.map((url) => ({
+    kind: "photo",
+    url,
+    variants: [],
+  }));
+  const seenVideo: Element[] = [];
+  const markVideo = (node: Element | null | undefined) => {
+    if (node && !seenVideo.includes(node)) seenVideo.push(node);
+  };
+  for (const video of article.querySelectorAll<HTMLVideoElement>("video")) {
+    if (inQuotedTweet(video, article)) continue;
+    const player = video.closest?.('[data-testid="videoPlayer"]');
+    const comp = video.closest?.('[data-testid="videoComponent"]');
+    markVideo(player);
+    markVideo(comp);
+    const src = videoMediaURL(video.currentSrc || video.src);
+    const poster = mediaImageURL(video.poster) ?? "";
+    const isGif =
+      (src && src.includes("/tweet_video/")) ||
+      poster.includes("/tweet_video_thumb/");
+    if (src) {
+      media.push({
+        kind: isGif ? "gif" : "video",
+        url: poster,
+        variants: [{ url: src, label: variantLabel(src) }],
+      });
+    } else if (poster || player || comp) {
+      media.push({
+        kind: isGif ? "gif" : "video",
+        url: poster,
+        variants: [],
+      });
+    }
+  }
+  for (const player of article.querySelectorAll(
+    '[data-testid="videoPlayer"], [data-testid="videoComponent"]',
+  )) {
+    if (
+      inQuotedTweet(player, article) ||
+      seenVideo.some(
+        (s) => s === player || s.contains?.(player) || player.contains?.(s),
+      )
+    )
+      continue;
+    markVideo(player);
+    const img = player.querySelector?.<HTMLImageElement>("img");
+    const poster = mediaImageURL(img?.currentSrc || img?.src) ?? "";
+    media.push({
+      kind: poster.includes("/tweet_video_thumb/") ? "gif" : "video",
+      url: poster,
+      variants: [],
     });
+  }
   return {
     id,
     author: {
@@ -109,6 +192,7 @@ export function readArticle(article: Element): Tweet | null {
       ),
     },
     photos,
+    ...(media.length ? { media } : {}),
     observedAt,
     viewsObservedAt: reading.at,
     complete:

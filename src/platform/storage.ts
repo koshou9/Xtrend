@@ -69,6 +69,9 @@ export const remoteLibrary: LibraryPort = {
     return () => browser.storage.onChanged.removeListener(listener);
   },
 };
+export function requestDownload(item: { urls: string[]; filename: string }) {
+  return request<void>({ type: "xtrend:media-download", ...item });
+}
 export function watchSettings(fn: (settings: Settings) => void) {
   const listener: Parameters<
     typeof browser.storage.onChanged.addListener

@@ -35,7 +35,7 @@ for (const browser of ["chrome", "edge", "firefox"]) {
     throw new Error(`Unexpected page scope: ${browser}`);
   if (
     manifest.version !== version ||
-    manifest.permissions.join(",") !== "storage,clipboardWrite,alarms"
+    manifest.permissions.join(",") !== "storage,clipboardWrite,alarms,downloads"
   )
     throw new Error(`Unexpected permissions: ${browser}`);
   await copyFile(

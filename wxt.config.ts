@@ -16,7 +16,7 @@ export default defineConfig({
     name: "Xtrend — Local reading & interaction",
     description:
       "A private, local reading workspace for X. Velocity, page rankings, images, Markdown, repost maps and Grok drafts.",
-    permissions: ["storage", "clipboardWrite", "alarms"],
+    permissions: ["storage", "clipboardWrite", "alarms", "downloads"],
     optional_host_permissions: [
       "https://*/*",
       "http://localhost/*",

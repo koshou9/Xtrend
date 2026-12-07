@@ -1,4 +1,4 @@
-import { BookmarkPlus } from "lucide-react";
+import { BookmarkPlus, Download } from "lucide-react";
 import { researchT } from "../ui/research-i18n";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -10,24 +10,24 @@ import { translator } from "../ui/i18n";
 import type { Workspace } from "./model";
 import { ARTICLE, readArticle, tweetId, copyText } from "./dom";
 import { compact, averageSpeed, tier } from "../core/metrics";
+import { tweetMedia } from "../core/images";
 import { toMarkdown } from "../core/markdown";
-import style from "../ui/styles.css?inline";
+import { applySheet, sheet } from "../ui/sheet";
 import { useWorkspaceSlice } from "../ui/shared";
 import { lowViewTweet, rankingApplies } from "../core/ranking";
 import { detailTweetId, filterReason } from "../core/filtering";
 import { usePalette } from "../ui/palette";
 import { enhanceT } from "../ui/enhance-i18n";
 
-export const sheet = style;
+export { sheet };
 function shadowHost(id?: string) {
   const host = document.createElement("div");
   if (id) host.id = id;
   host.dataset.xtrend = "true";
   const shadow = host.attachShadow({ mode: "open" });
-  const css = document.createElement("style");
-  css.textContent = sheet;
+  applySheet(shadow);
   const container = document.createElement("div");
-  shadow.append(css, container);
+  shadow.append(container);
   return { host, container };
 }
 function Inline({ model, id }: { model: Workspace; id: string }) {
@@ -45,6 +45,7 @@ function Inline({ model, id }: { model: Workspace; id: string }) {
     tweet = state.tweet;
   const palette = usePalette(state.settings);
   if (!tweet) return null;
+  const hasMedia = tweetMedia(tweet).length > 0;
   const average = averageSpeed(tweet),
     ranked = {
       ...tweet,
@@ -106,6 +107,20 @@ function Inline({ model, id }: { model: Workspace; id: string }) {
       >
         <BookmarkPlus size={15} />
       </button>
+      {hasMedia && (
+        <button
+          className="xt-icon"
+          aria-label={t("mediaDownload")}
+          title={t("mediaDownload")}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.isTrusted) model.open({ type: "media", tweet });
+          }}
+        >
+          <Download size={15} />
+        </button>
+      )}
     </div>
   );
 }
@@ -388,6 +403,7 @@ export function mountWorkspace(model: Workspace) {
         type: "image",
         photos: tweet.photos,
         index: Math.max(0, Math.min(index, tweet.photos.length - 1)),
+        tweet,
       });
     }
   };

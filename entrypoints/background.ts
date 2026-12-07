@@ -16,7 +16,9 @@ import { loadSettings, localStoragePort } from "../src/platform/storage";
 import { barkPermission } from "../src/platform/monitoring";
 import { SavedLibrary } from "../src/core/research";
 import { AI_KEYS, generateAi } from "../src/platform/ai";
-import { aiEndpoint, validateAi } from "../src/core/ai";
+import { aiEndpoint, validateAiConfig } from "../src/core/ai";
+import { validateDownloadRequest } from "../src/core/images";
+import { downloadMedia } from "../src/platform/downloads";
 
 export default defineBackground(() => {
   const preferences = new Preferences(localStoragePort),
@@ -81,7 +83,7 @@ export default defineBackground(() => {
         return generateAi((await preferences.read()).ai, value.command.prompt);
       if (value.type === "xtrend:ai-config" && extension) {
         const previous = await preferences.read(),
-          ai = validateAi(value.ai, previous.template);
+          ai = validateAiConfig(value.ai, previous.template);
         if (ai.provider !== "grok") {
           const origin = aiEndpoint(ai[ai.provider].endpoint).origin;
           if (!(await barkPermission(origin + "/*")))
@@ -174,6 +176,10 @@ export default defineBackground(() => {
       }
       if (value.type === "xtrend:monitor-hit" && page)
         return engine.record(value.hit);
+      if (value.type === "xtrend:media-download") {
+        const { urls, filename } = validateDownloadRequest(value);
+        return downloadMedia(urls, filename);
+      }
       if (!extension) throw new Error("operationFailed");
       if (value.type === "xtrend:diagnostics") {
         await cache.prune();

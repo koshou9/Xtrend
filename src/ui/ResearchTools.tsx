@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Bookmark, Download, Upload, Pencil, Trash2 } from "lucide-react";
 import type { Settings, Tweet } from "../core/types";
 import {
@@ -96,10 +96,12 @@ export function SavedPosts({
   library,
   language,
   tweet,
+  onDirtyChange,
 }: {
   library: LibraryPort;
   language: Settings["language"];
   tweet?: Tweet;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const t = researchT(language),
     common = translator(language),
@@ -136,6 +138,9 @@ export function SavedPosts({
   ];
   const dirty =
     !!current && JSON.stringify([current.note, parsedTags]) !== baseline;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
   const beginEdit = (entry: SavedPost | null) => {
     setCurrent(entry);
     setTags(entry?.tags.join(", ") ?? "");
@@ -179,7 +184,11 @@ export function SavedPosts({
   useEffect(() => {
     if (current) tagInput.current?.focus();
   }, [current?.tweet.id]);
-  const run = async (work: () => Promise<void>, closeEditor = false) => {
+  const run = async (
+    work: () => Promise<void>,
+    closeEditor = false,
+    notify = true,
+  ) => {
     if (busy) return false;
     setBusy(true);
     setError("");
@@ -188,7 +197,7 @@ export function SavedPosts({
       await work();
       setEntries(await library.list());
       if (closeEditor) beginEdit(null);
-      setMessage(true);
+      if (notify) setMessage(true);
       return true;
     } catch (e) {
       setError(
@@ -575,6 +584,7 @@ export function SavedPosts({
                         await run(
                           () => library.remove(entry.tweet.id),
                           current?.tweet.id === entry.tweet.id,
+                          false,
                         )
                       )
                         setRemoving(null);
@@ -630,9 +640,14 @@ export function SavedDialog({
   tweet?: Tweet;
 }) {
   const editor = useRef<HTMLDivElement>(null),
-    [closing, setClosing] = useState(false);
+    [closing, setClosing] = useState(false),
+    [dirty, setDirty] = useState(false);
   const language = model.snapshot().settings.language,
     t = researchT(language);
+  const onDirtyChange = useCallback((next: boolean) => {
+    setDirty(next);
+    if (!next) setClosing(false);
+  }, []);
   const resume = () => {
     setClosing(false);
     editor.current?.querySelector<HTMLTextAreaElement>("textarea")?.focus();
@@ -644,8 +659,7 @@ export function SavedDialog({
       className="xt-saved-dialog"
       onRequestClose={() => {
         if (closing) resume();
-        else if (editor.current?.querySelector('[data-dirty="true"]'))
-          setClosing(true);
+        else if (dirty) setClosing(true);
         else model.open(null);
       }}
     >
@@ -667,7 +681,12 @@ export function SavedDialog({
         </section>
       )}
       <div className="xt-saved-dialog-body" ref={editor}>
-        <SavedPosts library={model.library} language={language} tweet={tweet} />
+        <SavedPosts
+          library={model.library}
+          language={language}
+          tweet={tweet}
+          onDirtyChange={onDirtyChange}
+        />
       </div>
     </Dialog>
   );

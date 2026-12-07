@@ -57,36 +57,50 @@ export function StarMap({ model, tweet }: { model: Workspace; tweet: Tweet }) {
     [selected, setSelected] = useState("");
   const [limit, setLimit] = useState(80);
   const controller = useRef<AbortController | null>(null);
+  const pagesRef = useRef<Partial<Record<"repost" | "quote", GraphPage>>>({});
   const scope = `${state.account}:${tweet.id}`;
-  const load = async (refresh = false, targetKind = kind) => {
-    if (busy) return;
+  const load = async (
+    mode: "more" | "sync" | "refresh" = "more",
+    targetKind = kind,
+    replace = false,
+  ) => {
+    if (controller.current) {
+      if (!replace) return;
+      controller.current.abort();
+    }
     const abort = new AbortController();
     controller.current = abort;
     setBusy(true);
     setError("");
     try {
+      const existing = pagesRef.current[targetKind];
       const reply = await model.transport.request(
         {
           type: "graph",
           tweetId: tweet.id,
           kind: targetKind,
-          ...(refresh || !pages[targetKind]?.cursor
+          ...(mode !== "more" || !existing?.cursor
             ? {}
-            : { cursor: pages[targetKind]!.cursor! }),
+            : { cursor: existing.cursor }),
         },
         abort.signal,
       );
       if (!("page" in reply) || abort.signal.aborted) return;
-      const page = {
-        ...reply.page,
-        relations: refresh
-          ? reply.page.relations
-          : mergeRelations(
-              pages[targetKind]?.relations ?? [],
-              reply.page.relations,
-            ),
-      };
-      setPages((previous) => ({ ...previous, [targetKind]: page }));
+      const latest = pagesRef.current[targetKind];
+      const page: GraphPage =
+        mode === "refresh"
+          ? reply.page
+          : {
+              ...reply.page,
+              cursor:
+                mode === "sync" && latest ? latest.cursor : reply.page.cursor,
+              relations: mergeRelations(
+                latest?.relations ?? [],
+                reply.page.relations,
+              ),
+            };
+      pagesRef.current = { ...pagesRef.current, [targetKind]: page };
+      setPages(pagesRef.current);
       try {
         await model.cache.put(state.account, tweet.id, targetKind, page);
       } catch {
@@ -105,20 +119,30 @@ export function StarMap({ model, tweet }: { model: Workspace; tweet: Tweet }) {
   loadRef.current = load;
   useEffect(() => {
     let active = true;
+    pagesRef.current = {};
     void (async () => {
       const entries = await Promise.all(
-        (["repost", "quote"] as const).map(
-          async (k) =>
-            [
-              k,
-              model.graph(tweet.id, k) ??
-                (await model.cache.get(state.account, tweet.id, k)),
-            ] as const,
-        ),
+        (["repost", "quote"] as const).map(async (k) => {
+          const cached = await model.cache.get(state.account, tweet.id, k),
+            live = model.graph(tweet.id, k);
+          const page =
+            cached && live
+              ? live.observedAt > cached.observedAt
+                ? {
+                    ...cached,
+                    observedAt: live.observedAt,
+                    relations: mergeRelations(cached.relations, live.relations),
+                  }
+                : cached
+              : (cached ?? live);
+          return [k, page] as const;
+        }),
       );
       if (!active) return;
-      setPages(Object.fromEntries(entries.filter(([, page]) => page)));
-      void loadRef.current(true, "repost");
+      const initial = Object.fromEntries(entries.filter(([, page]) => page));
+      pagesRef.current = initial;
+      setPages(initial);
+      void loadRef.current("sync", "repost");
     })().catch(() => {
       if (active) setError(t("storageFailed"));
     });
@@ -160,7 +184,7 @@ export function StarMap({ model, tweet }: { model: Workspace; tweet: Tweet }) {
     setView(nextView);
     if (nextView === "river" && kind !== "quote") {
       setKind("quote");
-      void load(true, "quote");
+      void load("sync", "quote", true);
     }
   };
   useEffect(() => {
@@ -440,7 +464,7 @@ export function StarMap({ model, tweet }: { model: Workspace; tweet: Tweet }) {
             if (!e.isTrusted) return;
             const next = e.target.value as typeof kind;
             setKind(next);
-            void load(true, next);
+            void load("sync", next);
           }}
         >
           <option value="repost">{t("repost")}</option>
@@ -462,7 +486,7 @@ export function StarMap({ model, tweet }: { model: Workspace; tweet: Tweet }) {
           className="xt-icon"
           disabled={busy}
           onClick={(e) => {
-            if (e.isTrusted) void load(true);
+            if (e.isTrusted) void load("refresh");
           }}
           aria-label={t("refresh")}
         >

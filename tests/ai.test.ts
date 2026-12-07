@@ -6,6 +6,7 @@ import {
   commentPrompt,
   defaultAi,
   validateAi,
+  validateAiConfig,
 } from "../src/core/ai";
 import { validateSettings } from "../src/core/settings";
 import { requestAi } from "../src/platform/ai";
@@ -59,12 +60,44 @@ describe("AI comments", () => {
       "/v1/chat/completions",
     );
     for (const url of [
+      "not-a-url",
       "http://evil.test/v1",
       "https://user:secret@api.test",
       "https://api.test?key=secret",
       "https://api.test#secret",
     ])
-      expect(() => aiEndpoint(url)).toThrow();
+      expect(() => aiEndpoint(url)).toThrow("invalidAiConfig");
+    const valid = defaultAi("reply");
+    expect(() =>
+      validateAiConfig(
+        {
+          ...valid,
+          provider: "openai",
+          openai: { endpoint: "http://evil.test/v1", model: "m" },
+        },
+        "reply",
+      ),
+    ).toThrow("invalidAiConfig");
+    expect(() =>
+      validateAiConfig(
+        {
+          ...valid,
+          provider: "openai",
+          openai: { endpoint: "https://api.test/v1", model: "  " },
+        },
+        "reply",
+      ),
+    ).toThrow("invalidAiConfig");
+    expect(
+      validateAiConfig(
+        {
+          ...valid,
+          provider: "openai",
+          openai: { endpoint: "https://api.test/v1", model: " m " },
+        },
+        "reply",
+      ).openai.model,
+    ).toBe("m");
   });
   it("uses the same nonstreaming format for compatible services and Ollama, and surfaces errors", async () => {
     const ai = defaultAi("reply");

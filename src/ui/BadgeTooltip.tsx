@@ -3,7 +3,7 @@ import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { Settings } from "../core/types";
 import { usePalette } from "./palette";
-import sheet from "./styles.css?inline";
+import { applySheet } from "./sheet";
 
 export function BadgeTooltip({
   anchor,
@@ -29,9 +29,7 @@ export function BadgeTooltip({
     element.style.cssText =
       "position:fixed;inset:0;z-index:2147483600;pointer-events:none;";
     const shadow = element.attachShadow({ mode: "open" });
-    const style = document.createElement("style");
-    style.textContent = sheet;
-    shadow.append(style);
+    applySheet(shadow);
     return element;
   });
   useLayoutEffect(() => {
@@ -48,8 +46,17 @@ export function BadgeTooltip({
     position();
     const observer = new ResizeObserver(position);
     observer.observe(card);
+    let armed = false;
+    const armFrame = requestAnimationFrame(() => {
+      armed = true;
+    });
     const dismiss = (event: Event) => {
       if (!event.composedPath().includes(card)) close();
+    };
+    const onScroll = (event: Event) => {
+      // Ignore browser focus-reveal scrolling right as the tooltip opens.
+      if (event.isTrusted && !armed) return;
+      dismiss(event);
     };
     const outside = (event: Event) => {
       if (!event.composedPath().includes(anchor)) dismiss(event);
@@ -60,13 +67,14 @@ export function BadgeTooltip({
         close();
       }
     };
-    document.addEventListener("scroll", dismiss, true);
+    document.addEventListener("scroll", onScroll, true);
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape, true);
     window.addEventListener("resize", close);
     return () => {
+      cancelAnimationFrame(armFrame);
       observer.disconnect();
-      document.removeEventListener("scroll", dismiss, true);
+      document.removeEventListener("scroll", onScroll, true);
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("keydown", escape, true);
       window.removeEventListener("resize", close);

@@ -50,7 +50,12 @@ export function defaultAi(template: string): AiSettings {
   };
 }
 export function aiEndpoint(value: string): URL {
-  const url = new URL(value);
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("invalidAiConfig");
+  }
   if (
     url.username ||
     url.password ||
@@ -128,6 +133,46 @@ export function validateAi(input: unknown, template: string): AiSettings {
       ? v.selected!
       : (unique[0]?.id ?? "default"),
   };
+}
+export function validateAiConfig(input: unknown, template: string): AiSettings {
+  if (!input || typeof input !== "object") throw new Error("invalidAiConfig");
+  const v = input as Partial<AiSettings>;
+  if (
+    !["grok", "openai", "ollama"].includes(v.provider ?? "") ||
+    !Number.isInteger(v.count) ||
+    v.count! < 1 ||
+    v.count! > 30 ||
+    !Array.isArray(v.templates) ||
+    !v.templates.length ||
+    v.templates.length > 30 ||
+    v.templates.some(
+      (t) =>
+        !t ||
+        typeof t.id !== "string" ||
+        !/^[\w-]{1,60}$/.test(t.id) ||
+        typeof t.name !== "string" ||
+        !t.name.trim() ||
+        t.name.length > 60 ||
+        typeof t.prompt !== "string" ||
+        !t.prompt.trim() ||
+        t.prompt.length > 12000,
+    )
+  )
+    throw new Error("invalidAiConfig");
+  if (v.provider !== "grok") {
+    const config = v[v.provider!];
+    if (
+      !config ||
+      typeof config.endpoint !== "string" ||
+      config.endpoint.length > 2048 ||
+      typeof config.model !== "string" ||
+      !config.model.trim() ||
+      config.model.length > 200
+    )
+      throw new Error("invalidAiConfig");
+    aiEndpoint(config.endpoint);
+  }
+  return validateAi(v, template);
 }
 export function commentPrompt(
   template: string,

@@ -227,8 +227,18 @@ export async function runResearchChecks({ check, context, popupURL, output }) {
             .inputValue(),
           "alpha， beta, alpha, ",
         );
+        await dialog
+          .getByRole("button", { name: "Close", exact: true })
+          .click();
+        await dialog.locator(".xt-library-close-confirm").waitFor();
         await dialog.getByRole("button", { name: "Save", exact: true }).click();
         await dialog.locator("form").waitFor({ state: "detached" });
+        await dialog
+          .locator(".xt-library-close-confirm")
+          .waitFor({ state: "detached" });
+        await dialog
+          .getByText("Saved on this device", { exact: true })
+          .waitFor();
         await originalCard
           .getByText("Unsaved library note", { exact: true })
           .waitFor();
@@ -303,10 +313,17 @@ export async function runResearchChecks({ check, context, popupURL, output }) {
             .getByRole("button", { name: "Confirm remove", exact: true })
             .click();
           await card.waitFor({ state: "detached" });
+          assert.equal(
+            await dialog
+              .getByText("Saved on this device", { exact: true })
+              .count(),
+            0,
+          );
         }
         await dialog
           .getByRole("button", { name: "Close", exact: true })
           .click();
+        await dialog.waitFor({ state: "detached" });
       },
     );
     await check(

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Settings } from "../core/types";
-import { aiEndpoint, defaultAi, type AiSettings } from "../core/ai";
+import { defaultAi, validateAiConfig, type AiSettings } from "../core/ai";
 import { DEFAULT_TEMPLATE } from "../core/settings";
 import type { HubServices } from "../platform/monitoring";
 import { aiT, templateName } from "./ai-i18n";
@@ -45,25 +45,15 @@ export function TemplateEditor({
     setFailed(false);
     setMessage(t("saving"));
     try {
-      if (
-        !Number.isInteger(draft.count) ||
-        draft.count < 1 ||
-        draft.count > 30 ||
-        draft.templates.some((x) => !x.name.trim() || !x.prompt.trim())
-      )
-        throw new Error("invalidAiConfig");
-      if (draft.provider !== "grok") {
-        aiEndpoint(draft[draft.provider].endpoint);
-        if (!draft[draft.provider].model.trim())
-          throw new Error("invalidAiConfig");
-      }
-      if (services.preview && draft.provider !== "grok")
+      const ai = validateAiConfig(draft, settings.template);
+      if (services.preview && ai.provider !== "grok")
         throw new Error("preview");
-      if (services.authorizeAi && !(await services.authorizeAi(draft)))
+      if (services.authorizeAi && !(await services.authorizeAi(ai)))
         throw new Error("permissionDenied");
-      if (services.configureAi) await services.configureAi(draft, key);
-      else await update({ ai: draft });
-      setBase(draft);
+      if (services.configureAi) await services.configureAi(ai, key);
+      else await update({ ai });
+      setDraft(ai);
+      setBase(ai);
       setKey("");
       setMessage(t("saved"));
     } catch (error) {

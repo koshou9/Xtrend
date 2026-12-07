@@ -3,13 +3,19 @@ import {
   AlignVerticalJustifyStart,
   ChevronLeft,
   ChevronRight,
+  Download,
   Maximize,
   Minus,
   Plus,
   X,
 } from "lucide-react";
+import type { Tweet } from "../core/types";
 import type { Workspace } from "../content/model";
-import { highResolutionCandidates, zoomAt } from "../core/images";
+import {
+  highResolutionCandidates,
+  mediaFilename,
+  zoomAt,
+} from "../core/images";
 import { translator } from "./i18n";
 import { useWorkspace } from "./shared";
 type Transform = { x: number; y: number; scale: number };
@@ -17,10 +23,12 @@ export function ImageReader({
   model,
   photos,
   index: start,
+  tweet,
 }: {
   model: Workspace;
   photos: string[];
   index: number;
+  tweet?: Tweet;
 }) {
   const state = useWorkspace(model),
     t = translator(state.settings.language);
@@ -28,7 +36,8 @@ export function ImageReader({
     [long, setLong] = useState(false),
     [source, setSource] = useState(photos[start]!),
     [quality, setQuality] = useState("quality"),
-    [failed, setFailed] = useState(false);
+    [failed, setFailed] = useState(false),
+    [downloading, setDownloading] = useState(false);
   const [transform, setTransform] = useState<Transform>({
     x: 0,
     y: 0,
@@ -57,6 +66,8 @@ export function ImageReader({
   useEffect(() => {
     let active = true;
     const loaders: HTMLImageElement[] = [];
+    dimensions.current = { width: 0, height: 0 };
+    setTransform({ x: 0, y: 0, scale: 1 });
     setSource(photos[index]!);
     setQuality("quality");
     setFailed(false);
@@ -108,7 +119,7 @@ export function ImageReader({
         loader.src = "";
       });
     };
-  }, [index]);
+  }, [index, photos]);
   const zoom = (factor: number, point?: { x: number; y: number }) => {
     if (long) return;
     const box = stage.current?.getBoundingClientRect();
@@ -120,6 +131,11 @@ export function ImageReader({
   useEffect(() => {
     const previous = document.activeElement;
     modal.current?.focus();
+    return () => {
+      if (previous instanceof HTMLElement) previous.focus();
+    };
+  }, []);
+  useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       const target = event.composedPath()[0];
       if (
@@ -192,9 +208,8 @@ export function ImageReader({
       document.removeEventListener("keydown", handler, true);
       stage.current?.removeEventListener("wheel", wheel);
       window.removeEventListener("resize", fit);
-      if (previous instanceof HTMLElement) previous.focus();
     };
-  }, [long, index]);
+  }, [long, index, photos.length]);
   return (
     <div
       className="xt-image-reader"
@@ -242,6 +257,31 @@ export function ImageReader({
           >
             <Maximize size={18} />
           </button>
+          {model.actions.download && (
+            <button
+              disabled={downloading}
+              aria-label={t("download")}
+              title={t("download")}
+              onClick={async () => {
+                if (downloading) return;
+                setDownloading(true);
+                try {
+                  const rawUrl = photos[index]!;
+                  await model.actions.download!({
+                    urls: highResolutionCandidates(rawUrl),
+                    filename: mediaFilename(tweet, index, rawUrl, "photo"),
+                  });
+                  model.notify(t("downloadStarted"));
+                } catch {
+                  model.notify(t("downloadFailed"));
+                } finally {
+                  setDownloading(false);
+                }
+              }}
+            >
+              <Download size={18} />
+            </button>
+          )}
           <button onClick={() => model.open(null)} aria-label={t("close")}>
             <X size={21} />
           </button>
@@ -291,6 +331,7 @@ export function ImageReader({
       >
         {!failed && (
           <img
+            key={index}
             ref={image}
             src={source}
             alt={t("photo")}

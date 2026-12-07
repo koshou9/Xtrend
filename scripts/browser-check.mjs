@@ -116,6 +116,8 @@ try {
   let xhrGrok = false;
   let classicGrok = false;
   let avatarVersion = 1;
+  let retweeterDelay = 0;
+  let extraPage2User = false;
   await context.route("**/*", async (route) => {
     const request = route.request(),
       url = new URL(request.url());
@@ -240,42 +242,54 @@ try {
       });
     }
     if (url.pathname.endsWith("/Retweeters")) {
+      if (retweeterDelay)
+        await new Promise((resolve) => setTimeout(resolve, retweeterDelay));
       if (failGraph)
         return route.fulfill({
           status: 429,
           contentType: "application/json",
           body: "{}",
         });
+      const cursor = JSON.parse(
+        url.searchParams.get("variables") ?? "{}",
+      ).cursor;
+      const users = Array.from({ length: 6 }, (_, i) => ({
+        __typename: "User",
+        rest_id: String(7001 + i),
+        ...(i > 0 && i < 5
+          ? {
+              avatar: {
+                image_url: `https://pbs.twimg.com/profile_images/${avatarVersion}/${i === 2 ? "broken_avatar" : `reader_${i}`}.jpg`,
+              },
+            }
+          : {}),
+        legacy: {
+          name: `Reader ${i + 1}`,
+          screen_name: `reader_fixture_${i}`,
+          ...(i === 0
+            ? {
+                profile_image_url_https: `https://pbs.twimg.com/profile_images/${avatarVersion}/reader_0.jpg`,
+              }
+            : {}),
+        },
+      }));
+      if (extraPage2User && cursor === "fixture-page-2")
+        users.push({
+          __typename: "User",
+          rest_id: "7099",
+          legacy: {
+            name: "Reader Page 2",
+            screen_name: "reader_page_2",
+          },
+        });
       return route.fulfill({
         contentType: "application/json",
         body: JSON.stringify({
           data: {
-            users: Array.from({ length: 6 }, (_, i) => ({
-              __typename: "User",
-              rest_id: String(7001 + i),
-              ...(i > 0 && i < 5
-                ? {
-                    avatar: {
-                      image_url: `https://pbs.twimg.com/profile_images/${avatarVersion}/${i === 2 ? "broken_avatar" : `reader_${i}`}.jpg`,
-                    },
-                  }
-                : {}),
-              legacy: {
-                name: `Reader ${i + 1}`,
-                screen_name: `reader_fixture_${i}`,
-                ...(i === 0
-                  ? {
-                      profile_image_url_https: `https://pbs.twimg.com/profile_images/${avatarVersion}/reader_0.jpg`,
-                    }
-                  : {}),
-              },
-            })),
+            users,
             cursor: {
               cursorType: "Bottom",
-              value: JSON.parse(url.searchParams.get("variables") ?? "{}")
-                .cursor
-                ? ""
-                : "fixture-page-2",
+              value: cursor ? "" : "fixture-page-2",
             },
           },
         }),
@@ -803,6 +817,103 @@ try {
           exact: true,
         })
         .waitFor();
+      await workspace
+        .getByRole("button", { name: "Close", exact: true })
+        .click();
+    },
+  );
+  await check(
+    "star map keeps extra loaded pages on reopen/switch and loads quotes while reposts are in flight",
+    async () => {
+      extraPage2User = true;
+      await page
+        .locator("article")
+        .first()
+        .getByRole("button", { name: "Thank-You star map", exact: true })
+        .click();
+      await workspace
+        .getByRole("button", { name: "People", exact: true })
+        .click();
+      await workspace
+        .getByRole("button", { name: "Refresh", exact: true })
+        .click();
+      await workspace
+        .getByRole("button", { name: "Load next page", exact: true })
+        .click();
+      await workspace.getByText("Reader Page 2", { exact: true }).waitFor();
+      await workspace
+        .getByRole("button", { name: "Close", exact: true })
+        .click();
+      avatarVersion = 4;
+      await page
+        .locator("article")
+        .first()
+        .getByRole("button", { name: "Thank-You star map", exact: true })
+        .click();
+      await workspace
+        .getByRole("button", { name: "People", exact: true })
+        .click();
+      await page.waitForFunction(() => {
+        const img = document
+          .querySelector("#xtrend-workspace")
+          .shadowRoot.querySelector(
+            '.xt-person a[href="https://x.com/reader_fixture_0"] img',
+          );
+        return (
+          img?.getAttribute("src") ===
+            "https://pbs.twimg.com/profile_images/4/reader_0.jpg" &&
+          img.complete &&
+          img.naturalWidth > 0
+        );
+      });
+      await workspace.getByText("Reader Page 2", { exact: true }).waitFor();
+      await workspace.locator(".xt-star-load select").selectOption("quote");
+      await workspace
+        .locator(".xt-star-load select")
+        .waitFor({ state: "visible" });
+      await page.waitForFunction(
+        () =>
+          !document
+            .querySelector("#xtrend-workspace")
+            .shadowRoot.querySelector(".xt-star-load select").disabled,
+      );
+      await workspace.locator(".xt-star-load select").selectOption("repost");
+      await page.waitForFunction(
+        () =>
+          !document
+            .querySelector("#xtrend-workspace")
+            .shadowRoot.querySelector(".xt-star-load select").disabled,
+      );
+      await workspace.getByText("Reader Page 2", { exact: true }).waitFor();
+      await workspace
+        .getByRole("button", { name: "Close", exact: true })
+        .click();
+      extraPage2User = false;
+      const quoteRequestsBefore = requests.filter((r) =>
+        r.path.endsWith("/QuoteTweets"),
+      ).length;
+      retweeterDelay = 1500;
+      await page
+        .locator("article")
+        .first()
+        .getByRole("button", { name: "Thank-You star map", exact: true })
+        .click();
+      await workspace
+        .getByRole("button", { name: "Quote river", exact: true })
+        .click();
+      await page.waitForTimeout(300);
+      const deadline = Date.now() + 8000;
+      while (
+        requests.filter((r) => r.path.endsWith("/QuoteTweets")).length <=
+        quoteRequestsBefore
+      ) {
+        if (Date.now() > deadline)
+          throw new Error(
+            "Expected QuoteTweets request while reposts in flight",
+          );
+        await page.waitForTimeout(100);
+      }
+      retweeterDelay = 0;
       await workspace
         .getByRole("button", { name: "Close", exact: true })
         .click();

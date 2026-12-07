@@ -535,6 +535,7 @@ export class MonitorEngine {
         for (let i = 0; i < pending.length; i += 10) {
           const group = pending.slice(i, i + 10),
             status = await this.attempt(group, settings, true);
+          if (status === "limited" || status === "backoff") break;
           for (const entry of group) {
             entry.pushStatus = status;
             if (status === "sent") entry.pushedAt = this.now();

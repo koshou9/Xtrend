@@ -349,6 +349,56 @@ describe("notification delivery controls", () => {
     await engine.flush();
     expect(batches).toEqual([10, 2]);
   });
+  it("keeps remaining pending batches queued across cooldown and failure backoff", async () => {
+    let now = Date.now(),
+      failFirst = false;
+    const batches: number[] = [],
+      config = {
+        ...settings(),
+        notifications: {
+          ...validateNotifications(null),
+          mergeMinutes: 1,
+          cooldownMinutes: 5,
+        },
+      },
+      engine = new MonitorEngine(
+        memory(),
+        async () => config,
+        async (_hit, _settings, batch) => {
+          batches.push(batch!.length);
+          if (failFirst) {
+            failFirst = false;
+            return "failed";
+          }
+          return "sent";
+        },
+        () => now,
+      );
+    for (let i = 0; i < 12; i++) await engine.record(hit(String(i + 1), now));
+    now += 61000;
+    await engine.flush();
+    expect(batches).toEqual([10]);
+    expect(
+      (await engine.list()).filter((e) => e.pushStatus === "queued"),
+    ).toHaveLength(2);
+    now += 5 * 60000;
+    await engine.flush();
+    expect(batches).toEqual([10, 2]);
+    expect((await engine.list()).every((e) => e.pushStatus === "sent")).toBe(
+      true,
+    );
+    failFirst = true;
+    for (let i = 12; i < 24; i++) await engine.record(hit(String(i + 1), now));
+    now += 5 * 60000;
+    await engine.flush();
+    expect(batches).toEqual([10, 2, 10]);
+    expect(
+      (await engine.list()).filter((e) => e.pushStatus === "queued"),
+    ).toHaveLength(2);
+    now += 31000;
+    await engine.flush();
+    expect(batches).toEqual([10, 2, 10, 2]);
+  });
   it("does not flush pending notifications after Bark is disabled", async () => {
     let config = {
         ...settings(),

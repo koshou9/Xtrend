@@ -264,7 +264,12 @@ export function installObserver() {
   const recordStream = (rawUrl: string) => {
     const stream = streamMediaURL(rawUrl);
     if (!stream || recentStreams.has(stream.url)) return;
-    if (/\/(?:aud|mp4a)\//i.test(new URL(stream.url).pathname)) return;
+    if (
+      /\/(?:aud|mp4a|avc1|hev1|hvc1|vp09|av01)\//i.test(
+        new URL(stream.url).pathname,
+      )
+    )
+      return;
     recentStreams.set(stream.url, stream);
     while (recentStreams.size > 64)
       recentStreams.delete(recentStreams.keys().next().value!);

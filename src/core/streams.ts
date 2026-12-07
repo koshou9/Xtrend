@@ -394,7 +394,9 @@ export function parseIsoDuration(raw?: string): number | undefined {
 function resolveBase(node: XmlNode | undefined, parentBase: string): string {
   const baseText = firstChild(node, "BaseURL")?.text.trim();
   if (!baseText) return parentBase;
-  return resolveTrustedStreamURL(baseText, parentBase) ?? parentBase;
+  const resolved = resolveTrustedStreamURL(baseText, parentBase);
+  if (!resolved) throw new Error("untrustedStreamAsset");
+  return resolved;
 }
 
 function formatDashTemplate(
@@ -450,27 +452,34 @@ function mergeSegmentTemplates(
 export function parseDashMpd(xml: string, baseUrl: string): ParsedDash {
   const root = parseXml(xml);
   if (!root || root.tag !== "MPD") throw new Error("unrecognizedStream");
-  if (root.children.some((c) => c.tag === "ContentProtection"))
-    throw new Error("encryptedStream");
 
   const mpdDuration = parseIsoDuration(root.attrs.mediaPresentationDuration);
   const mpdBase = resolveBase(root, baseUrl);
   const periods = childNodes(root, "Period");
   const period = periods[0];
   if (!period) throw new Error("unrecognizedStream");
+  let sawEncrypted =
+    root.children.some((c) => c.tag === "ContentProtection") ||
+    Boolean(firstChild(period, "ContentProtection"));
   const periodDuration = parseIsoDuration(period.attrs.duration) ?? mpdDuration;
   const periodBase = resolveBase(period, mpdBase);
 
   const tracks: DashTrack[] = [];
 
   for (const adapt of childNodes(period, "AdaptationSet")) {
-    if (firstChild(adapt, "ContentProtection")) continue;
+    if (firstChild(adapt, "ContentProtection")) {
+      sawEncrypted = true;
+      continue;
+    }
     const adaptBase = resolveBase(adapt, periodBase);
     const adaptMime = adapt.attrs.mimeType ?? "";
     const adaptType = adapt.attrs.contentType ?? "";
 
     for (const rep of childNodes(adapt, "Representation")) {
-      if (firstChild(rep, "ContentProtection")) continue;
+      if (firstChild(rep, "ContentProtection")) {
+        sawEncrypted = true;
+        continue;
+      }
       const mimeType = rep.attrs.mimeType ?? adaptMime;
       const isAudio =
         adaptType === "audio" || mimeType.toLowerCase().startsWith("audio/");
@@ -499,7 +508,12 @@ export function parseDashMpd(xml: string, baseUrl: string): ParsedDash {
 
       if (tpl) {
         const timescale = Number(tpl.attrs.timescale) || 1;
-        const startNumber = Number(tpl.attrs.startNumber ?? 1) || 1;
+        const rawStart =
+          tpl.attrs.startNumber !== undefined
+            ? Number(tpl.attrs.startNumber)
+            : 1;
+        const startNumber =
+          Number.isInteger(rawStart) && rawStart >= 0 ? rawStart : 1;
         if (tpl.attrs.initialization) {
           const initPath = formatDashTemplate(tpl.attrs.initialization, {
             id,
@@ -612,7 +626,8 @@ export function parseDashMpd(xml: string, baseUrl: string): ParsedDash {
     }
   }
 
-  if (!tracks.length) throw new Error("emptyStream");
+  if (!tracks.length)
+    throw new Error(sawEncrypted ? "encryptedStream" : "emptyStream");
   return {
     tracks,
     ...(periodDuration ? { durationSeconds: periodDuration } : {}),
@@ -815,7 +830,7 @@ function patchMoofAndMdat(
     i++;
 
     const moof = segment.slice(box.start, box.end);
-    const mdat = segment.slice(nextBox.start, nextBox.end);
+    const mdat = segment.subarray(nextBox.start, nextBox.end);
     const moofOffset = outputOffset.current;
 
     for (const child of readBoxes(moof, box.headerSize, moof.length)) {

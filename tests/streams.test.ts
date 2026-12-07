@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { extractMediaId, streamMediaURL } from "../src/core/images";
 import { normalizeTweet } from "../src/core/normalize";
 import { cleanSnapshot, cleanTweet } from "../src/core/wire";
 import { muxFmp4, parseDashMpd, parseHlsPlaylist } from "../src/core/streams";
+import { downloadStreamTrack, inspectStreams } from "../src/platform/streams";
 import { Workspace } from "../src/content/model";
 import { defaultSettings } from "../src/core/settings";
 
@@ -434,6 +435,300 @@ describe("HLS & DASH stream extraction and parsing", () => {
       ]);
     } finally {
       model.destroy();
+    }
+  });
+
+  it("supports DASH startNumber=0, rejects untrusted BaseURLs, and reports nested ContentProtection", () => {
+    const base = "https://video.twimg.com/ext_tw_video/99/pl/manifest.mpd";
+    const mpdZero = `<?xml version="1.0" encoding="UTF-8"?>
+<MPD mediaPresentationDuration="PT6S">
+  <Period>
+    <AdaptationSet contentType="video" mimeType="video/mp4">
+      <SegmentTemplate timescale="1000" startNumber="0" duration="3000" media="/ext_tw_video/99/vid/seg-$Number$.m4s"/>
+      <Representation id="720p" width="1280" height="720" bandwidth="2000000"/>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+    const parsed = parseDashMpd(mpdZero, base);
+    expect(parsed.tracks[0]?.segments.map((s) => s.uri)).toEqual([
+      "https://video.twimg.com/ext_tw_video/99/vid/seg-0.m4s",
+      "https://video.twimg.com/ext_tw_video/99/vid/seg-1.m4s",
+    ]);
+
+    const evilBaseMpd = `<?xml version="1.0" encoding="UTF-8"?>
+<MPD>
+  <Period>
+    <AdaptationSet contentType="video" mimeType="video/mp4">
+      <Representation id="1" width="640" height="360" bandwidth="500000">
+        <BaseURL>https://evil.test/steal.mp4</BaseURL>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+    expect(() => parseDashMpd(evilBaseMpd, base)).toThrow(
+      "untrustedStreamAsset",
+    );
+
+    const drmAdaptMpd = `<?xml version="1.0" encoding="UTF-8"?>
+<MPD mediaPresentationDuration="PT3S">
+  <Period>
+    <AdaptationSet contentType="video" mimeType="video/mp4">
+      <ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"/>
+      <Representation id="1" width="640" height="360" bandwidth="500000">
+        <BaseURL>v.mp4</BaseURL>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+    expect(() => parseDashMpd(drmAdaptMpd, base)).toThrow("encryptedStream");
+
+    const drmRepMpd = `<?xml version="1.0" encoding="UTF-8"?>
+<MPD mediaPresentationDuration="PT3S">
+  <Period>
+    <AdaptationSet contentType="video" mimeType="video/mp4">
+      <Representation id="1" width="640" height="360" bandwidth="500000">
+        <ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"/>
+        <BaseURL>v.mp4</BaseURL>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+    expect(() => parseDashMpd(drmRepMpd, base)).toThrow("encryptedStream");
+  });
+
+  it("shares mdat buffer zero-copy in muxFmp4", () => {
+    const vInit = makeSyntheticInit(1);
+    const aInit = makeSyntheticInit(1);
+    const vSeg1 = makeSyntheticSegment(1, 1, [1, 2, 3, 4]);
+    const aSeg1 = makeSyntheticSegment(1, 1, [5, 6, 7]);
+    const parts = muxFmp4(vInit, [vSeg1], aInit, [aSeg1]);
+    expect(parts[3]!.buffer).toBe(vSeg1.buffer);
+    expect(parts[5]!.buffer).toBe(aSeg1.buffer);
+  });
+
+  it("deduplicates standalone HLS media playlists when master variants are inspected", async () => {
+    const masterUrl = "https://video.twimg.com/ext_tw_video/10/pl/master.m3u8";
+    const subUrl =
+      "https://video.twimg.com/ext_tw_video/10/pl/avc1/1280x720/hd.m3u8";
+    const masterText = [
+      "#EXTM3U",
+      '#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720,CODECS="avc1.640020"',
+      subUrl,
+    ].join("\n");
+    const mediaText = [
+      "#EXTM3U",
+      "#EXTINF:3.0,",
+      "https://video.twimg.com/ext_tw_video/10/vid/1.ts",
+      "#EXT-X-ENDLIST",
+    ].join("\n");
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === masterUrl) return new Response(masterText, { status: 200 });
+      if (url === subUrl) return new Response(mediaText, { status: 200 });
+      return new Response("", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const combined = await inspectStreams([
+        { kind: "hls", url: masterUrl },
+        { kind: "hls", url: subUrl },
+      ]);
+      expect(combined).toHaveLength(1);
+      expect(combined[0]?.label).toBe("1280×720 · 2.0 Mbps · HLS");
+
+      const standaloneOnly = await inspectStreams([
+        { kind: "hls", url: subUrl },
+      ]);
+      expect(standaloneOnly).toHaveLength(1);
+      expect(standaloneOnly[0]?.label).toBe("HLS (1)");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("aborts sibling workers on segment failure and rejects unmuxable audio before downloading segments", async () => {
+    const segmentCalls: string[] = [];
+    const abortedSignals: boolean[] = [];
+
+    const fetchFail = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      segmentCalls.push(url);
+      if (url.endsWith("seg-1.ts")) {
+        return Promise.resolve(new Response("", { status: 404 }));
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        const sig = init?.signal;
+        if (sig?.aborted) {
+          abortedSignals.push(true);
+          reject(new DOMException("Aborted", "AbortError"));
+          return;
+        }
+        sig?.addEventListener(
+          "abort",
+          () => {
+            abortedSignals.push(true);
+            reject(new DOMException("Aborted", "AbortError"));
+          },
+          { once: true },
+        );
+      });
+    });
+    vi.stubGlobal("fetch", fetchFail);
+    try {
+      const segments = Array.from({ length: 12 }, (_, idx) => ({
+        uri: `https://video.twimg.com/ext_tw_video/11/vid/seg-${idx}.ts`,
+      }));
+      await expect(
+        downloadStreamTrack(
+          {
+            id: "hls:fail",
+            sourceKind: "hls",
+            label: "HLS",
+            bandwidth: 1000,
+            hasAudio: false,
+            container: "ts",
+            videoSegments: { segments },
+          },
+          "xtrend-u-1-1.ts",
+        ),
+      ).rejects.toThrow("requestFailed");
+      expect(segmentCalls.length).toBeLessThanOrEqual(4);
+      expect(abortedSignals.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const unmuxFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("video.m3u8")) {
+        return new Response(
+          "#EXTM3U\n#EXTINF:2,\nhttps://video.twimg.com/ext_tw_video/12/vid/0.ts\n#EXT-X-ENDLIST",
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("audio.m3u8")) {
+        return new Response(
+          '#EXTM3U\n#EXT-X-MAP:URI="/ext_tw_video/12/aud/init.mp4"\n#EXTINF:2,\nhttps://video.twimg.com/ext_tw_video/12/aud/0.m4s\n#EXT-X-ENDLIST',
+          { status: 200 },
+        );
+      }
+      return new Response(new Uint8Array([1, 2]), { status: 200 });
+    });
+    vi.stubGlobal("fetch", unmuxFetch);
+    try {
+      await expect(
+        downloadStreamTrack(
+          {
+            id: "hls:unmuxable",
+            sourceKind: "hls",
+            label: "HLS",
+            bandwidth: 1000,
+            hasAudio: true,
+            container: "fmp4",
+            videoPlaylistUrl:
+              "https://video.twimg.com/ext_tw_video/12/pl/video.m3u8",
+            audioPlaylistUrl:
+              "https://video.twimg.com/ext_tw_video/12/pl/audio.m3u8",
+          },
+          "xtrend-u-2-1.mp4",
+        ),
+      ).rejects.toThrow("unsupportedStreamMux");
+      const calledUrls = unmuxFetch.mock.calls.map((c) => String(c[0]));
+      expect(
+        calledUrls.some((u) => u.endsWith(".ts") || u.endsWith(".m4s")),
+      ).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("slices HTTP 200 responses to requested byteRange and rejects short bodies", async () => {
+    let capturedBlob: Blob | null = null;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+
+    vi.stubGlobal("setTimeout", ((
+      fn: (...args: unknown[]) => void,
+      ms?: number,
+      ...args: unknown[]
+    ) => {
+      const id = realSetTimeout(fn, ms, ...args);
+      timers.push(id);
+      return id;
+    }) as typeof setTimeout);
+    vi.stubGlobal("document", {
+      createElement: () => ({
+        click: () => {},
+        remove: () => {},
+        style: {},
+      }),
+      body: { appendChild: () => {} },
+    });
+    URL.createObjectURL = (obj: Blob | MediaSource) => {
+      capturedBlob = obj as Blob;
+      return "blob:test-stream";
+    };
+    URL.revokeObjectURL = () => {};
+
+    const fullPayload = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(fullPayload, { status: 200 })),
+    );
+
+    try {
+      await downloadStreamTrack(
+        {
+          id: "hls:range200",
+          sourceKind: "hls",
+          label: "HLS",
+          bandwidth: 1000,
+          hasAudio: false,
+          container: "ts",
+          videoSegments: {
+            segments: [
+              {
+                uri: "https://video.twimg.com/ext_tw_video/13/vid/all.ts",
+                byteRange: { start: 2, end: 5 },
+              },
+            ],
+          },
+        },
+        "xtrend-u-3-1.mp4",
+      );
+      expect(capturedBlob).not.toBeNull();
+      const saved = new Uint8Array(await capturedBlob!.arrayBuffer());
+      expect(Array.from(saved)).toEqual([2, 3, 4, 5]);
+
+      await expect(
+        downloadStreamTrack(
+          {
+            id: "hls:range-oob",
+            sourceKind: "hls",
+            label: "HLS",
+            bandwidth: 1000,
+            hasAudio: false,
+            container: "ts",
+            videoSegments: {
+              segments: [
+                {
+                  uri: "https://video.twimg.com/ext_tw_video/13/vid/all.ts",
+                  byteRange: { start: 5, end: 20 },
+                },
+              ],
+            },
+          },
+          "xtrend-u-3-1.mp4",
+        ),
+      ).rejects.toThrow("requestFailed");
+    } finally {
+      for (const id of timers) clearTimeout(id);
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+      vi.unstubAllGlobals();
     }
   });
 });

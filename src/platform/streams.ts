@@ -61,7 +61,29 @@ async function fetchSegmentBytes(
     signal: requestSignal(signal, SEGMENT_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error("requestFailed");
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (seg.byteRange && response.status !== 206 && response.status !== 200) {
+    throw new Error("requestFailed");
+  }
+  const lenHeader = response.headers.get("content-length");
+  const len = lenHeader ? Number(lenHeader) : NaN;
+  if (Number.isFinite(len) && len > 0) {
+    if (!seg.byteRange && totalBytes.current + len > MAX_MEDIA_BYTES) {
+      throw new Error("streamTooLarge");
+    }
+    if (seg.byteRange && response.status === 200 && len > MAX_MEDIA_BYTES) {
+      throw new Error("streamTooLarge");
+    }
+  }
+  let bytes: Uint8Array;
+  if (seg.byteRange && response.status === 200) {
+    const full = new Uint8Array(await response.arrayBuffer());
+    if (seg.byteRange.end >= full.byteLength) {
+      throw new Error("requestFailed");
+    }
+    bytes = full.slice(seg.byteRange.start, seg.byteRange.end + 1);
+  } else {
+    bytes = new Uint8Array(await response.arrayBuffer());
+  }
   totalBytes.current += bytes.byteLength;
   if (totalBytes.current > MAX_MEDIA_BYTES) {
     throw new Error("streamTooLarge");
@@ -80,7 +102,8 @@ export async function inspectStreams(
   sources: StreamSource[],
   signal?: AbortSignal,
 ): Promise<InspectedStreamTrack[]> {
-  const tracks: InspectedStreamTrack[] = [];
+  const structuredTracks: InspectedStreamTrack[] = [];
+  const standaloneTracks: InspectedStreamTrack[] = [];
   const seenIds = new Set<string>();
 
   for (const source of sources) {
@@ -103,7 +126,7 @@ export async function inspectStreams(
             const hasCodecAudio = Boolean(
               v.codecs?.toLowerCase().includes("mp4a"),
             );
-            tracks.push({
+            structuredTracks.push({
               id,
               sourceKind: "hls",
               label: v.label,
@@ -120,7 +143,7 @@ export async function inspectStreams(
           const id = `hls:${source.url}`;
           if (!seenIds.has(id)) {
             seenIds.add(id);
-            tracks.push({
+            standaloneTracks.push({
               id,
               sourceKind: "hls",
               label: `HLS (${parsed.segments.length})`,
@@ -151,7 +174,7 @@ export async function inspectStreams(
           const hasCodecAudio = Boolean(
             v.codecs?.toLowerCase().includes("mp4a"),
           );
-          tracks.push({
+          structuredTracks.push({
             id,
             sourceKind: "dash",
             label: v.label,
@@ -186,6 +209,7 @@ export async function inspectStreams(
     }
   }
 
+  const tracks = structuredTracks.length ? structuredTracks : standaloneTracks;
   tracks.sort(
     (a, b) =>
       (b.width ?? 0) * (b.height ?? 0) - (a.width ?? 0) * (a.height ?? 0) ||
@@ -217,7 +241,8 @@ async function downloadAllSegments(
   list: MediaSegment[],
   totalBytes: { current: number },
   onStep: () => void,
-  signal?: AbortSignal,
+  signal: AbortSignal,
+  onError: (error: unknown) => void,
 ): Promise<Uint8Array[]> {
   const out = new Array<Uint8Array>(list.length);
   let cursor = 0;
@@ -225,11 +250,20 @@ async function downloadAllSegments(
     { length: Math.min(SEGMENT_CONCURRENCY, list.length) },
     async () => {
       while (true) {
-        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        if (signal.aborted) throw new DOMException("Aborted", "AbortError");
         const index = cursor++;
         if (index >= list.length) break;
-        out[index] = await fetchSegmentBytes(list[index]!, totalBytes, signal);
-        onStep();
+        try {
+          out[index] = await fetchSegmentBytes(
+            list[index]!,
+            totalBytes,
+            signal,
+          );
+          onStep();
+        } catch (error) {
+          onError(error);
+          throw error;
+        }
       }
     },
   );
@@ -256,12 +290,20 @@ export async function downloadStreamTrack(
   onProgress?: (done: number, total: number) => void,
   signal?: AbortSignal,
 ): Promise<string> {
+  const internal = new AbortController();
+  const runSignal = signal
+    ? AbortSignal.any([signal, internal.signal])
+    : internal.signal;
+  const abortRun = (error: unknown) => {
+    if (!internal.signal.aborted) internal.abort(error);
+  };
+
   let container = track.container;
   let videoSet = track.videoSegments;
   if (!videoSet && track.videoPlaylistUrl) {
     const resolved = await resolvePlaylistSegments(
       track.videoPlaylistUrl,
-      signal,
+      runSignal,
     );
     container = resolved.container;
     videoSet = {
@@ -271,11 +313,12 @@ export async function downloadStreamTrack(
   }
   if (!videoSet?.segments.length) throw new Error("emptyStream");
 
+  const wantsAudio = Boolean(track.audioPlaylistUrl || track.audioSegments);
   let audioSet = track.audioSegments;
   if (!audioSet && track.audioPlaylistUrl) {
     const resolved = await resolvePlaylistSegments(
       track.audioPlaylistUrl,
-      signal,
+      runSignal,
     );
     if (resolved.container === "fmp4" && resolved.segments.length) {
       audioSet = {
@@ -283,6 +326,15 @@ export async function downloadStreamTrack(
         segments: resolved.segments,
       };
     }
+  }
+
+  const canMuxAudio =
+    container === "fmp4" &&
+    Boolean(videoSet.init) &&
+    Boolean(audioSet?.init) &&
+    Boolean(audioSet?.segments.length);
+  if (wantsAudio && !canMuxAudio) {
+    throw new Error("unsupportedStreamMux");
   }
 
   const videoQueue: MediaSegment[] = [
@@ -302,12 +354,18 @@ export async function downloadStreamTrack(
   };
 
   const totalBytes = { current: 0 };
-  const [videoParts, audioParts] = await Promise.all([
-    downloadAllSegments(videoQueue, totalBytes, step, signal),
-    audioQueue.length
-      ? downloadAllSegments(audioQueue, totalBytes, step, signal)
-      : Promise.resolve([] as Uint8Array[]),
-  ]);
+  let videoParts: Uint8Array[];
+  let audioParts: Uint8Array[];
+  try {
+    [videoParts, audioParts] = await Promise.all([
+      downloadAllSegments(videoQueue, totalBytes, step, runSignal, abortRun),
+      audioQueue.length
+        ? downloadAllSegments(audioQueue, totalBytes, step, runSignal, abortRun)
+        : Promise.resolve([] as Uint8Array[]),
+    ]);
+  } finally {
+    internal.abort();
+  }
 
   let parts: Uint8Array[];
   let ext: "mp4" | "ts";
@@ -336,13 +394,9 @@ export async function downloadStreamTrack(
     "",
   );
   const finalName = `${normalizedBase}.${ext}`;
-  const blobParts: BlobPart[] = parts.map(
-    (part) =>
-      part.buffer.slice(
-        part.byteOffset,
-        part.byteOffset + part.byteLength,
-      ) as ArrayBuffer,
+  triggerBlobDownload(
+    new Blob(parts as unknown as BlobPart[], { type: mime }),
+    finalName,
   );
-  triggerBlobDownload(new Blob(blobParts, { type: mime }), finalName);
   return finalName;
 }

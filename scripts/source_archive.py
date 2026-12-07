@@ -7,7 +7,7 @@ root = Path(__file__).resolve().parents[1]
 version = json.loads((root / 'package.json').read_text())['version']
 release = root / 'release' / version
 archive = release / f'Xtrend-{version}-source.zip'
-excluded = {'node_modules', '.wxt', '.output', '.git', '.codegraph', '.firecrawl', 'test-results', 'release', 'dist-preview', '__pycache__', '.code-review-graph', '.DS_Store'}
+excluded = {'node_modules', '.wxt', '.output', '.git', '.codegraph', '.firecrawl', '.vitest', 'test-results', 'release', 'dist-preview', '__pycache__', '.code-review-graph', '.DS_Store'}
 with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as output:
     for path in sorted(root.rglob('*')):
         relative = path.relative_to(root)

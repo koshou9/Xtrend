@@ -189,6 +189,29 @@ const en = {
   live: "Page data",
   unknown: "Unknown",
   noConnection: "Waiting for X page data",
+  mediaDownload: "Download media",
+  mediaDialog: "Media resources",
+  mediaPhoto: "Photo",
+  mediaGif: "GIF",
+  mediaVideo: "Video",
+  download: "Download",
+  downloadAll: "Download all",
+  downloadPoster: "Download cover",
+  qualityLabel: "Quality",
+  downloadStarted: "Download started",
+  downloadFailed:
+    "Could not download this file. Try opening the original post.",
+  videoPending:
+    "No video stream detected yet. Play the video or open the post, then try again (supports MP4, HLS .m3u8, and DASH .mpd).",
+  streamInspecting: "Reading HLS / DASH stream qualities…",
+  streamFailed: "Could not load stream playlist.",
+  streamEncrypted: "Encrypted streams cannot be downloaded.",
+  streamRetry: "Reload stream",
+  streamDownloading: "Downloading stream",
+  streamSaved: "Saved assembled video",
+  streamCancelled: "Stream download cancelled",
+  downloadUnavailable:
+    "Direct download is only available inside the browser extension.",
 };
 type Key = keyof typeof en;
 const zh: Record<Key, string> = {
@@ -370,6 +393,27 @@ const zh: Record<Key, string> = {
   live: "页面数据",
   unknown: "未知",
   noConnection: "等待 X 页面数据",
+  mediaDownload: "下载媒体资源",
+  mediaDialog: "媒体资源",
+  mediaPhoto: "图片",
+  mediaGif: "GIF",
+  mediaVideo: "视频",
+  download: "下载",
+  downloadAll: "全部下载",
+  downloadPoster: "下载封面",
+  qualityLabel: "清晰度",
+  downloadStarted: "已开始下载",
+  downloadFailed: "下载失败，请尝试打开原帖查看。",
+  videoPending:
+    "暂未检测到视频流：请尝试播放视频或点开原帖后重试（支持 MP4 直链及 HLS .m3u8 / DASH .mpd 分段流）。",
+  streamInspecting: "正在读取 HLS / DASH 流清晰度…",
+  streamFailed: "读取流列表失败，可点击重试或先播放原视频。",
+  streamEncrypted: "检测到加密流，暂不支持下载。",
+  streamRetry: "重试读取流",
+  streamDownloading: "正在合成视频",
+  streamSaved: "已保存合成视频",
+  streamCancelled: "已取消下载",
+  downloadUnavailable: "请在浏览器扩展环境中使用下载功能。",
 };
 const ja: Record<Key, string> = {
   rankingSettings: "ランキング設定",
@@ -559,6 +603,28 @@ const ja: Record<Key, string> = {
   live: "ページのデータ",
   unknown: "不明",
   noConnection: "X のページデータを待っています",
+  mediaDownload: "メディアをダウンロード",
+  mediaDialog: "メディア一覧",
+  mediaPhoto: "画像",
+  mediaGif: "GIF",
+  mediaVideo: "動画",
+  download: "ダウンロード",
+  downloadAll: "すべてダウンロード",
+  downloadPoster: "カバーをダウンロード",
+  qualityLabel: "画質",
+  downloadStarted: "ダウンロードを開始しました",
+  downloadFailed:
+    "ダウンロードできませんでした。元のポストを開いてお試しください。",
+  videoPending:
+    "動画ストリームをまだ取得できていません。動画を再生するかポストを開いてお試しください（MP4・HLS .m3u8・DASH .mpd 対応）。",
+  streamInspecting: "HLS / DASH ストリームを読み込み中…",
+  streamFailed: "ストリーム一覧を読み込めませんでした。",
+  streamEncrypted: "暗号化されたストリームには対応していません。",
+  streamRetry: "ストリームを再読込",
+  streamDownloading: "ストリームを結合中",
+  streamSaved: "結合した動画を保存しました",
+  streamCancelled: "ダウンロードをキャンセルしました",
+  downloadUnavailable: "ダウンロード機能は拡張機能でのみ利用できます。",
 };
 export type TranslationKey = Key;
 export const dictionaries = { en, zh, ja };

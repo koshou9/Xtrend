@@ -14,6 +14,21 @@ export interface Author {
   handle: string;
   avatar?: string;
 }
+export interface MediaVariant {
+  url: string;
+  bitrate?: number;
+  label?: string;
+}
+export interface StreamSource {
+  kind: "hls" | "dash";
+  url: string;
+}
+export interface MediaItem {
+  kind: "photo" | "gif" | "video";
+  url: string;
+  variants: MediaVariant[];
+  streams?: StreamSource[];
+}
 export interface Tweet {
   id: string;
   author: Author;
@@ -28,6 +43,7 @@ export interface Tweet {
     bookmarks: Count;
   };
   photos: string[];
+  media?: MediaItem[];
   observedAt: number;
   // The view count's own reading time; unrelated DOM scans must not refresh it.
   viewsObservedAt?: number;
@@ -95,6 +111,7 @@ export interface Capabilities {
 }
 export interface PageSnapshot {
   tweets: Tweet[];
+  streams?: StreamSource[];
   graph?: { id: string; kind: "repost" | "quote"; page: GraphPage };
   capabilities: Capabilities;
 }

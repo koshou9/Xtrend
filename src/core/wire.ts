@@ -2,12 +2,21 @@ import type {
   Author,
   Capabilities,
   GraphPage,
+  MediaItem,
+  MediaVariant,
   PageSnapshot,
   Reply,
+  StreamSource,
   Tweet,
   Relation,
 } from "./types";
-import { profileImageURL } from "./images";
+import {
+  mediaImageURL,
+  profileImageURL,
+  streamMediaURL,
+  variantLabel,
+  videoMediaURL,
+} from "./images";
 type Obj = Record<string, any>;
 const object = (v: unknown): v is Obj =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -65,6 +74,55 @@ export function cleanTweet(v: unknown): Tweet | null {
         }
       })
     : [];
+  const media: MediaItem[] = Array.isArray(v.media)
+    ? v.media.slice(0, 16).flatMap((item): MediaItem[] => {
+        if (!object(item) || !["photo", "gif", "video"].includes(item.kind))
+          return [];
+        if (item.kind === "photo") {
+          const url = mediaImageURL(item.url);
+          return url ? [{ kind: "photo", url, variants: [] }] : [];
+        }
+        const url = mediaImageURL(item.url) ?? "";
+        const variants: MediaVariant[] = Array.isArray(item.variants)
+          ? item.variants.slice(0, 16).flatMap((variant): MediaVariant[] => {
+              if (!object(variant)) return [];
+              const variantUrl = videoMediaURL(variant.url);
+              if (!variantUrl) return [];
+              const bitrate = finite(variant.bitrate)
+                ? variant.bitrate
+                : undefined;
+              const label =
+                typeof variant.label === "string" && variant.label.trim()
+                  ? variant.label.trim().slice(0, 40)
+                  : variantLabel(variantUrl, bitrate);
+              return [
+                {
+                  url: variantUrl,
+                  ...(bitrate !== undefined ? { bitrate } : {}),
+                  label,
+                },
+              ];
+            })
+          : [];
+        const streams: StreamSource[] = Array.isArray(item.streams)
+          ? item.streams.slice(0, 8).flatMap((stream): StreamSource[] => {
+              if (!object(stream)) return [];
+              const parsed = streamMediaURL(stream.url);
+              return parsed ? [parsed] : [];
+            })
+          : [];
+        return url || variants.length || streams.length
+          ? [
+              {
+                kind: item.kind,
+                url,
+                variants,
+                ...(streams.length ? { streams } : {}),
+              },
+            ]
+          : [];
+      })
+    : [];
   return {
     id: v.id,
     author: a,
@@ -72,6 +130,7 @@ export function cleanTweet(v: unknown): Tweet | null {
     createdAt: finite(v.createdAt) ? v.createdAt : null,
     counts,
     photos,
+    ...(media.length ? { media } : {}),
     observedAt: v.observedAt,
     viewsObservedAt:
       finite(v.viewsObservedAt) && v.viewsObservedAt <= v.observedAt
@@ -126,6 +185,13 @@ export function cleanSnapshot(v: unknown): PageSnapshot | null {
   const tweets = v.tweets
       .slice(0, 1000)
       .flatMap((v: unknown) => cleanTweet(v) ?? []),
+    streams = Array.isArray(v.streams)
+      ? v.streams
+          .slice(0, 64)
+          .flatMap((s: unknown) =>
+            object(s) ? (streamMediaURL(s.url) ?? []) : [],
+          )
+      : [],
     capabilities = cleanCapabilities(v.capabilities);
   const graph =
     object(v.graph) &&
@@ -135,6 +201,7 @@ export function cleanSnapshot(v: unknown): PageSnapshot | null {
       : null;
   return {
     tweets,
+    ...(streams.length ? { streams } : {}),
     capabilities,
     ...(graph
       ? { graph: { id: v.graph.id, kind: v.graph.kind, page: graph } }

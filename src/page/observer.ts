@@ -1,5 +1,12 @@
 import { extractGraph, extractTweets, walk } from "../core/normalize";
-import type { Capabilities, Command, PageSnapshot, Reply } from "../core/types";
+import { streamMediaURL } from "../core/images";
+import type {
+  Capabilities,
+  Command,
+  PageSnapshot,
+  Reply,
+  StreamSource,
+} from "../core/types";
 import { boundedText } from "../core/response";
 
 export const CHANNEL = "xtrend:v1";
@@ -230,11 +237,13 @@ export function installObserver() {
   if (!["https://x.com", "https://pro.x.com"].includes(location.origin)) return;
   const originalFetch = window.fetch;
   const recent = new Map<string, ReturnType<typeof extractTweets>[number]>();
+  const recentStreams = new Map<string, StreamSource>();
   const controllers = new Map<string, AbortController>();
   let sessionFingerprint = "";
 
   const reset = () => {
     recent.clear();
+    recentStreams.clear();
     for (const controller of controllers.values()) controller.abort();
   };
   window.addEventListener("pagehide", () => {
@@ -252,6 +261,15 @@ export function installObserver() {
       { channel: CHANNEL, event: "snapshot", snapshot },
       location.origin,
     );
+  const recordStream = (rawUrl: string) => {
+    const stream = streamMediaURL(rawUrl);
+    if (!stream || recentStreams.has(stream.url)) return;
+    if (/\/(?:aud|mp4a)\//i.test(new URL(stream.url).pathname)) return;
+    recentStreams.set(stream.url, stream);
+    while (recentStreams.size > 64)
+      recentStreams.delete(recentStreams.keys().next().value!);
+    emit({ tweets: [], streams: [stream], capabilities: capabilities() });
+  };
   const inspect = (template: Template, data: unknown) => {
     const fingerprint = template.headers["x-csrf-token"];
     if (fingerprint && sessionFingerprint && fingerprint !== sessionFingerprint)
@@ -309,7 +327,10 @@ export function installObserver() {
     try {
       const rawURL = input instanceof Request ? input.url : String(input),
         url = new URL(rawURL, location.href).href;
-      if (!allowedURL(url, location.origin)) return promise;
+      if (!allowedURL(url, location.origin)) {
+        recordStream(url);
+        return promise;
+      }
       const headers = new Headers(
         input instanceof Request ? input.headers : undefined,
       );
@@ -403,6 +424,9 @@ export function installObserver() {
   };
   XMLHttpRequest.prototype.send = function (body) {
     const state = xhrState.get(this);
+    if (state && !allowedURL(state.url, location.origin)) {
+      recordStream(state.url);
+    }
     if (state && allowedURL(state.url, location.origin)) {
       this.addEventListener(
         "load",
@@ -443,7 +467,11 @@ export function installObserver() {
     signal: AbortSignal,
   ): Promise<Reply> => {
     if (command.type === "capabilities") {
-      emit({ tweets: [...recent.values()], capabilities: capabilities() });
+      emit({
+        tweets: [...recent.values()],
+        ...(recentStreams.size ? { streams: [...recentStreams.values()] } : {}),
+        capabilities: capabilities(),
+      });
       return { capabilities: capabilities() };
     }
     if (command.type === "reset") {

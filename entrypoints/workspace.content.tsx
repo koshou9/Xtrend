@@ -17,8 +17,10 @@ import {
   watchSettings,
   remoteGraphCache,
   remoteLibrary,
+  requestDownload,
 } from "../src/platform/storage";
 import { reportMonitor } from "../src/platform/monitoring";
+import { downloadStreamTrack, inspectStreams } from "../src/platform/streams";
 
 export default defineContentScript({
   matches: ["https://x.com/*", "https://pro.x.com/*"],
@@ -59,6 +61,9 @@ export default defineContentScript({
         },
         fill: fillReply,
         monitor: reportMonitor,
+        download: requestDownload,
+        inspectStreams,
+        downloadStream: downloadStreamTrack,
         cache: remoteGraphCache,
         library: remoteLibrary,
       },
@@ -66,10 +71,12 @@ export default defineContentScript({
     );
     const bridge = new Bridge((snapshot) => model.ingest(snapshot));
     model.transport = bridge;
-    const checkGrok = (message: any) =>
-      message?.type === "xtrend:grok-check"
-        ? Promise.resolve(model.snapshot().capabilities.grok)
-        : undefined;
+    const checkGrok: Parameters<
+      typeof browser.runtime.onMessage.addListener
+    >[0] = (message, _sender, sendResponse) => {
+      if ((message as any)?.type === "xtrend:grok-check")
+        sendResponse(model.snapshot().capabilities.grok);
+    };
     browser.runtime.onMessage.addListener(checkGrok);
     let healthTimer: ReturnType<typeof setTimeout> | undefined;
     const reportHealth = () => {

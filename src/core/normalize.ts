@@ -1,5 +1,19 @@
-import type { Author, Tweet, Relation, GraphPage } from "./types";
-import { profileImageURL } from "./images";
+import type {
+  Author,
+  Tweet,
+  Relation,
+  GraphPage,
+  MediaItem,
+  MediaVariant,
+  StreamSource,
+} from "./types";
+import {
+  mediaImageURL,
+  profileImageURL,
+  streamMediaURL,
+  variantLabel,
+  videoMediaURL,
+} from "./images";
 type Obj = Record<string, any>;
 const obj = (v: unknown): v is Obj =>
   !!v && typeof v === "object" && !Array.isArray(v);
@@ -72,20 +86,70 @@ export function normalizeTweet(value: unknown, now = Date.now()): Tweet | null {
   const created = Date.parse(legacy.created_at ?? value.core?.created_at ?? "");
   const id = String(value.rest_id ?? legacy.id_str);
   const photos: string[] = [];
+  const media: MediaItem[] = [];
   const mediaItems = legacy.extended_entities?.media ?? legacy.entities?.media;
-  for (const media of Array.isArray(mediaItems) ? mediaItems : []) {
-    if (
-      obj(media) &&
-      media.type === "photo" &&
-      typeof media.media_url_https === "string"
-    ) {
+  for (const item of Array.isArray(mediaItems) ? mediaItems : []) {
+    if (!obj(item)) continue;
+    if (item.type === "photo" && typeof item.media_url_https === "string") {
       try {
-        const url = new URL(media.media_url_https);
-        if (url.protocol === "https:" && url.hostname === "pbs.twimg.com")
+        const url = new URL(item.media_url_https);
+        if (url.protocol === "https:" && url.hostname === "pbs.twimg.com") {
           photos.push(url.href);
+          media.push({ kind: "photo", url: url.href, variants: [] });
+        }
       } catch {
         /* Invalid media is ignored. */
       }
+    } else if (item.type === "animated_gif" || item.type === "video") {
+      const kind = item.type === "animated_gif" ? "gif" : "video";
+      const poster = mediaImageURL(item.media_url_https) ?? "";
+      const rawVariants: unknown[] = Array.isArray(item.video_info?.variants)
+        ? item.video_info.variants
+        : [];
+      const seenUrls = new Set<string>();
+      const seenStreams = new Set<string>();
+      const streams: StreamSource[] = [];
+      const variants: MediaVariant[] = rawVariants
+        .flatMap((v): MediaVariant[] => {
+          if (!obj(v)) return [];
+          const url = videoMediaURL(v.url);
+          if (!url) return [];
+          const stream = streamMediaURL(url);
+          if (stream) {
+            if (!seenStreams.has(stream.url)) {
+              seenStreams.add(stream.url);
+              streams.push(stream);
+            }
+            return [];
+          }
+          if (seenUrls.has(url)) return [];
+          const isMp4 =
+            v.content_type === "video/mp4" ||
+            (!v.content_type && /\.mp4(?:[?#]|$)/i.test(url));
+          if (!isMp4) return [];
+          seenUrls.add(url);
+          const bitrate =
+            typeof v.bitrate === "number" &&
+            Number.isFinite(v.bitrate) &&
+            v.bitrate >= 0
+              ? v.bitrate
+              : undefined;
+          return [
+            {
+              url,
+              ...(bitrate !== undefined ? { bitrate } : {}),
+              label: variantLabel(url, bitrate),
+            },
+          ];
+        })
+        .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+      if (poster || variants.length || streams.length)
+        media.push({
+          kind,
+          url: poster,
+          variants,
+          ...(streams.length ? { streams } : {}),
+        });
     }
   }
   return {
@@ -102,6 +166,7 @@ export function normalizeTweet(value: unknown, now = Date.now()): Tweet | null {
       bookmarks: numberOrNull(legacy.bookmark_count),
     },
     photos,
+    ...(media.length ? { media } : {}),
     observedAt: now,
     complete: !!note?.text || (legacy.truncated !== true && !!legacy.full_text),
     source: "graphql",

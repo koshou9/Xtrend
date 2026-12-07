@@ -1,11 +1,15 @@
 import { GraphCache } from "../core/cache";
 import { Samples, rankTweets, viewReadingAt } from "../core/metrics";
+import { extractMediaId } from "../core/images";
+import type { InspectedStreamTrack } from "../core/streams";
 import type {
   Capabilities,
   GraphPage,
+  MediaItem,
   PageSnapshot,
   PageTransport,
   Settings,
+  StreamSource,
   Tweet,
   RankedTweet,
   PageScope,
@@ -19,8 +23,8 @@ import type { MonitorHit } from "../core/features";
 import { SavedLibrary, type LibraryPort } from "../core/research";
 export type Modal =
   | { type: "settings" | "ranking-settings" | "filtered" | "batch" }
-  | { type: "star" | "grok" | "trend"; tweet: Tweet }
-  | { type: "image"; photos: string[]; index: number }
+  | { type: "star" | "grok" | "trend" | "media"; tweet: Tweet }
+  | { type: "image"; photos: string[]; index: number; tweet?: Tweet }
   | { type: "copy"; text: string }
   | { type: "saved"; tweet?: Tweet }
   | null;
@@ -59,6 +63,7 @@ export class Workspace {
   private monitorGeneration = 0;
   private tweetColumns = new Map<string, Set<string>>();
   private restored = new Set<string>();
+  private observedStreams = new Map<string, StreamSource[]>();
   private dataRevision = 0;
   constructor(
     settings: Settings,
@@ -72,6 +77,17 @@ export class Workspace {
       back: () => void;
       fill: (tweet: Tweet, text: string) => boolean;
       monitor?: (hit: MonitorHit) => Promise<void>;
+      download?: (item: { urls: string[]; filename: string }) => Promise<void>;
+      inspectStreams?: (
+        streams: StreamSource[],
+        signal?: AbortSignal,
+      ) => Promise<InspectedStreamTrack[]>;
+      downloadStream?: (
+        track: InspectedStreamTrack,
+        filenameBase: string,
+        onProgress?: (done: number, total: number) => void,
+        signal?: AbortSignal,
+      ) => Promise<string>;
       cache?: Pick<GraphCache, "get" | "put" | "clear">;
       library?: LibraryPort;
     },
@@ -209,6 +225,8 @@ export class Workspace {
       typeof snapshot.capabilities.grok === "boolean"
     )
       this.emit({ capabilities: snapshot.capabilities });
+    for (const stream of snapshot.streams ?? [])
+      this.recordObservedStream(stream);
     for (const tweet of snapshot.tweets.slice(0, 1000))
       this.upsert(tweet, false, true);
     if (
@@ -260,8 +278,25 @@ export class Workspace {
         old.source !== "graphql"
           ? tweet
           : old;
+      const hasMedia = (item: Tweet) =>
+        (item.media?.length ?? 0) > 0 || item.photos.length > 0;
+      const mediaScore = (item: Tweet) =>
+        (item.source === "graphql" ? 1000 : 0) +
+        (item.media?.reduce(
+          (n, m) =>
+            n + 1 + m.variants.length * 10 + (m.streams?.length ?? 0) * 5,
+          0,
+        ) ?? 0) +
+        item.photos.length;
+      const mediaSource =
+        [content, tweet, old]
+          .filter(hasMedia)
+          .sort((a, b) => mediaScore(b) - mediaScore(a))[0] ?? content;
+      const mergedMedia = this.attachObservedStreams(mediaSource.media);
       tweet = {
         ...content,
+        photos: mediaSource.photos,
+        ...(mergedMedia?.length ? { media: mergedMedia } : {}),
         observedAt: Math.max(old.observedAt, tweet.observedAt),
         counts: Object.fromEntries(
           Object.keys(old.counts).map((key) => {
@@ -280,8 +315,14 @@ export class Workspace {
         ) as Tweet["counts"],
         viewsObservedAt: acceptViews ? incomingAt : previousAt,
       };
-    } else
-      tweet = { ...tweet, viewsObservedAt: hasViews ? incomingAt : undefined };
+    } else {
+      const mergedMedia = this.attachObservedStreams(tweet.media);
+      tweet = {
+        ...tweet,
+        ...(mergedMedia?.length ? { media: mergedMedia } : {}),
+        viewsObservedAt: hasViews ? incomingAt : undefined,
+      };
+    }
     const changed = !old || JSON.stringify(old) !== JSON.stringify(tweet);
     if (changed) {
       if (
@@ -314,6 +355,57 @@ export class Workspace {
       this.recalculate();
       this.observeMonitor();
     }
+  }
+  private attachObservedStreams(media?: MediaItem[]): MediaItem[] | undefined {
+    if (!media?.length) return media;
+    let updated = false;
+    const next = media.map((item) => {
+      if (item.kind === "photo") return item;
+      const ids = new Set<string>();
+      for (const candidate of [
+        item.url,
+        ...item.variants.map((v) => v.url),
+        ...(item.streams?.map((s) => s.url) ?? []),
+      ]) {
+        const mediaId = candidate ? extractMediaId(candidate) : null;
+        if (mediaId) ids.add(mediaId);
+      }
+      if (!ids.size) return item;
+      const seen = new Set(item.streams?.map((s) => s.url) ?? []);
+      const combined = [...(item.streams ?? [])];
+      let itemChanged = false;
+      for (const mediaId of ids) {
+        for (const stream of this.observedStreams.get(mediaId) ?? []) {
+          if (!seen.has(stream.url)) {
+            seen.add(stream.url);
+            combined.push(stream);
+            itemChanged = true;
+          }
+        }
+      }
+      if (!itemChanged) return item;
+      updated = true;
+      return { ...item, streams: combined };
+    });
+    return updated ? next : media;
+  }
+  private recordObservedStream(stream: StreamSource) {
+    const mediaId = extractMediaId(stream.url);
+    if (!mediaId) return;
+    const existing = this.observedStreams.get(mediaId) ?? [];
+    if (existing.some((s) => s.url === stream.url)) return;
+    this.observedStreams.set(mediaId, [...existing, stream].slice(-8));
+    while (this.observedStreams.size > 128)
+      this.observedStreams.delete(this.observedStreams.keys().next().value!);
+    let touched = false;
+    for (const [id, current] of this.raw) {
+      const merged = this.attachObservedStreams(current.media);
+      if (merged !== current.media) {
+        this.raw.set(id, { ...current, media: merged });
+        touched = true;
+      }
+    }
+    if (touched) this.emit({});
   }
   seen(id: string) {
     if (this.raw.has(id) && !this.visible.has(id)) {
@@ -458,6 +550,7 @@ export class Workspace {
     this.graphs.clear();
     this.tweetColumns.clear();
     this.restored.clear();
+    this.observedStreams.clear();
     this.reported.clear();
     this.reporting.clear();
     this.dataRevision++;

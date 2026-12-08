@@ -5,6 +5,7 @@ import { cleanSnapshot, cleanTweet } from "../src/core/wire";
 import { muxFmp4, parseDashMpd, parseHlsPlaylist } from "../src/core/streams";
 import { downloadStreamTrack, inspectStreams } from "../src/platform/streams";
 import { Workspace } from "../src/content/model";
+import { allowedURL } from "../src/page/observer";
 import { defaultSettings } from "../src/core/settings";
 
 function makeBox(type: string, payload: Uint8Array): Uint8Array {
@@ -586,7 +587,6 @@ describe("HLS & DASH stream extraction and parsing", () => {
             sourceKind: "hls",
             label: "HLS",
             bandwidth: 1000,
-            hasAudio: false,
             container: "ts",
             videoSegments: { segments },
           },
@@ -624,7 +624,6 @@ describe("HLS & DASH stream extraction and parsing", () => {
             sourceKind: "hls",
             label: "HLS",
             bandwidth: 1000,
-            hasAudio: true,
             container: "fmp4",
             videoPlaylistUrl:
               "https://video.twimg.com/ext_tw_video/12/pl/video.m3u8",
@@ -686,7 +685,6 @@ describe("HLS & DASH stream extraction and parsing", () => {
           sourceKind: "hls",
           label: "HLS",
           bandwidth: 1000,
-          hasAudio: false,
           container: "ts",
           videoSegments: {
             segments: [
@@ -710,7 +708,6 @@ describe("HLS & DASH stream extraction and parsing", () => {
             sourceKind: "hls",
             label: "HLS",
             bandwidth: 1000,
-            hasAudio: false,
             container: "ts",
             videoSegments: {
               segments: [
@@ -730,5 +727,93 @@ describe("HLS & DASH stream extraction and parsing", () => {
       URL.revokeObjectURL = origRevokeObjectURL;
       vi.unstubAllGlobals();
     }
+  });
+
+  it("preserves fragments with intervening emsg/free boxes between moof and mdat", () => {
+    const vInit = makeSyntheticInit(1);
+    const aInit = makeSyntheticInit(1);
+    const rawVideo = makeSyntheticSegment(1, 1, [10, 11, 12]);
+    const rawAudio = makeSyntheticSegment(1, 1, [20, 21]);
+    const boxes = readTopBoxes(rawVideo);
+    const moof = rawVideo.slice(
+      boxes[0]!.offset,
+      boxes[0]!.offset + boxes[0]!.size,
+    );
+    const emsg = makeBox("emsg", new Uint8Array([1, 2, 3, 4]));
+    const free = makeBox("free", new Uint8Array([0, 0]));
+    const mdat = rawVideo.slice(
+      boxes[1]!.offset,
+      boxes[1]!.offset + boxes[1]!.size,
+    );
+    const vSegWithIntervening = new Uint8Array(
+      moof.length + emsg.length + free.length + mdat.length,
+    );
+    vSegWithIntervening.set(moof, 0);
+    vSegWithIntervening.set(emsg, moof.length);
+    vSegWithIntervening.set(free, moof.length + emsg.length);
+    vSegWithIntervening.set(mdat, moof.length + emsg.length + free.length);
+
+    const parts = muxFmp4(vInit, [vSegWithIntervening], aInit, [rawAudio]);
+    const totalLen = parts.reduce((sum, p) => sum + p.length, 0);
+    const combined = new Uint8Array(totalLen);
+    let offset = 0;
+    for (const part of parts) {
+      combined.set(part, offset);
+      offset += part.length;
+    }
+
+    const outBoxes = readTopBoxes(combined);
+    expect(outBoxes.map((b) => b.type)).toEqual([
+      "ftyp",
+      "moov",
+      "moof",
+      "mdat",
+      "moof",
+      "mdat",
+    ]);
+    const vMoof = outBoxes[2]!;
+    const vMoofInner = readTopBoxes(
+      combined.slice(vMoof.offset + 8, vMoof.offset + vMoof.size),
+    );
+    const vTraf = vMoofInner.find((b) => b.type === "traf")!;
+    const vTrafInner = readTopBoxes(
+      combined.slice(
+        vMoof.offset + 8 + vTraf.offset + 8,
+        vMoof.offset + 8 + vTraf.offset + vTraf.size,
+      ),
+    );
+    const vTrun = vTrafInner.find((b) => b.type === "trun")!;
+    const view = new DataView(combined.buffer);
+    expect(
+      view.getInt32(vMoof.offset + 8 + vTraf.offset + 8 + vTrun.offset + 16),
+    ).toBe(vMoof.size + 8);
+  });
+
+  it("allows additional read-only X timeline operations in allowedURL while blocking unknown or untrusted URLs", () => {
+    for (const op of [
+      "Likes",
+      "UserHighlightsTweets",
+      "CommunityTweetsTimeline",
+      "CommunityMediaTimeline",
+      "ExplorePage",
+      "GenericTimelineById",
+      "BookmarkFolderTimeline",
+    ]) {
+      expect(
+        allowedURL(
+          `https://x.com/i/api/graphql/hash/${op}?variables={}`,
+          "https://x.com",
+        ),
+      ).toBe(true);
+    }
+    expect(
+      allowedURL("https://x.com/i/api/graphql/hash/UnknownOp", "https://x.com"),
+    ).toBe(false);
+    expect(
+      allowedURL(
+        "https://evil.example/i/api/graphql/hash/Likes",
+        "https://x.com",
+      ),
+    ).toBe(false);
   });
 });

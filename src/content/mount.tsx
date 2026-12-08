@@ -1,4 +1,4 @@
-import { BookmarkPlus, Download } from "lucide-react";
+import { BookmarkPlus, BookOpen, Download } from "lucide-react";
 import { researchT } from "../ui/research-i18n";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
@@ -33,13 +33,20 @@ function shadowHost(id?: string) {
 function Inline({ model, id }: { model: Workspace; id: string }) {
   const state = useWorkspaceSlice(
       model,
-      (s) => ({
-        settings: s.settings,
-        tweet: model.get(id),
-        tick: Math.floor(Date.now() / 15000),
-      }),
+      (s) => {
+        const isDetail = detailTweetId(location.href) !== null;
+        return {
+          settings: s.settings,
+          tweet: model.get(id),
+          threadLen: isDetail ? model.thread(id).length : 0,
+          tick: Math.floor(Date.now() / 15000),
+        };
+      },
       (a, b) =>
-        a.settings === b.settings && a.tweet === b.tweet && a.tick === b.tick,
+        a.settings === b.settings &&
+        a.tweet === b.tweet &&
+        a.threadLen === b.threadLen &&
+        a.tick === b.tick,
     ),
     t = translator(state.settings.language),
     tweet = state.tweet;
@@ -107,6 +114,20 @@ function Inline({ model, id }: { model: Workspace; id: string }) {
       >
         <BookmarkPlus size={15} />
       </button>
+      {state.threadLen >= 2 && (
+        <button
+          className="xt-icon"
+          aria-label={t("threadRead")}
+          title={t("threadRead")}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.isTrusted) model.open({ type: "thread", tweet });
+          }}
+        >
+          <BookOpen size={15} />
+        </button>
+      )}
       {hasMedia && (
         <button
           className="xt-icon"

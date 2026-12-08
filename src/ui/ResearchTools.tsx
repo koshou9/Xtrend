@@ -96,11 +96,15 @@ export function SavedPosts({
   library,
   language,
   tweet,
+  preferIncoming,
+  defaultTags,
   onDirtyChange,
 }: {
   library: LibraryPort;
   language: Settings["language"];
   tweet?: Tweet;
+  preferIncoming?: boolean;
+  defaultTags?: string[];
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const t = researchT(language),
@@ -160,15 +164,21 @@ export function SavedPosts({
         if (!active || request !== revision) return;
         setEntries(data);
         setReady(true);
-        if (!initialized && tweet)
+        if (!initialized && tweet) {
+          const existing = data.find((e) => e.tweet.id === tweet.id);
           beginEdit(
-            data.find((e) => e.tweet.id === tweet.id) ?? {
-              tweet,
-              tags: [],
-              note: "",
-              savedAt: Date.now(),
-            },
+            existing
+              ? preferIncoming
+                ? { ...existing, tweet }
+                : existing
+              : {
+                  tweet,
+                  tags: defaultTags ?? [],
+                  note: "",
+                  savedAt: Date.now(),
+                },
           );
+        }
         initialized = true;
       } catch {
         if (active) setError("error");
@@ -635,9 +645,13 @@ export function SavedPosts({
 export function SavedDialog({
   model,
   tweet,
+  preferIncoming,
+  defaultTags,
 }: {
   model: Workspace;
   tweet?: Tweet;
+  preferIncoming?: boolean;
+  defaultTags?: string[];
 }) {
   const editor = useRef<HTMLDivElement>(null),
     [closing, setClosing] = useState(false),
@@ -685,6 +699,8 @@ export function SavedDialog({
           library={model.library}
           language={language}
           tweet={tweet}
+          preferIncoming={preferIncoming}
+          defaultTags={defaultTags}
           onDirtyChange={onDirtyChange}
         />
       </div>

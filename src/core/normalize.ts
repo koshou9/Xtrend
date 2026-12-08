@@ -173,6 +173,9 @@ export function normalizeTweet(value: unknown, now = Date.now()): Tweet | null {
     replyTo: /^\d+$/.test(legacy.in_reply_to_status_id_str ?? "")
       ? legacy.in_reply_to_status_id_str
       : null,
+    conversationId: /^\d+$/.test(legacy.conversation_id_str ?? "")
+      ? legacy.conversation_id_str
+      : null,
   };
 }
 export function extractTweets(data: unknown, now = Date.now()): Tweet[] {

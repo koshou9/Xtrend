@@ -21,12 +21,18 @@ import type { StoragePort } from "../core/cache";
 import { monitorHit, repeatHit } from "../core/monitor";
 import type { MonitorHit } from "../core/features";
 import { SavedLibrary, type LibraryPort } from "../core/research";
+import { collectAuthorThread } from "../core/thread";
 export type Modal =
   | { type: "settings" | "ranking-settings" | "filtered" | "batch" }
-  | { type: "star" | "grok" | "trend" | "media"; tweet: Tweet }
+  | { type: "star" | "grok" | "trend" | "media" | "thread"; tweet: Tweet }
   | { type: "image"; photos: string[]; index: number; tweet?: Tweet }
   | { type: "copy"; text: string }
-  | { type: "saved"; tweet?: Tweet }
+  | {
+      type: "saved";
+      tweet?: Tweet;
+      preferIncoming?: boolean;
+      defaultTags?: string[];
+    }
   | null;
 export interface ModelState {
   settings: Settings;
@@ -297,6 +303,8 @@ export class Workspace {
         ...content,
         photos: mediaSource.photos,
         ...(mergedMedia?.length ? { media: mergedMedia } : {}),
+        replyTo: content.replyTo ?? old.replyTo ?? null,
+        conversationId: content.conversationId ?? old.conversationId ?? null,
         observedAt: Math.max(old.observedAt, tweet.observedAt),
         counts: Object.fromEntries(
           Object.keys(old.counts).map((key) => {
@@ -329,6 +337,7 @@ export class Workspace {
         !old ||
         old.text !== tweet.text ||
         old.replyTo !== tweet.replyTo ||
+        old.conversationId !== tweet.conversationId ||
         JSON.stringify(old.counts) !== JSON.stringify(tweet.counts)
       )
         this.dataRevision++;
@@ -570,5 +579,8 @@ export class Workspace {
     clearInterval(this.timer);
     this.reset();
     this.listeners.clear();
+  }
+  thread(anchorId: string): Tweet[] {
+    return collectAuthorThread(anchorId, this.raw.values());
   }
 }

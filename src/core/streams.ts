@@ -67,7 +67,6 @@ export interface InspectedStreamTrack {
   bandwidth: number;
   width?: number;
   height?: number;
-  hasAudio: boolean;
   container: "fmp4" | "ts";
   videoPlaylistUrl?: string;
   audioPlaylistUrl?: string;
@@ -774,23 +773,21 @@ function buildCombinedMoov(
   );
 
   const mvexChildren: Uint8Array[] = [];
-  if (videoMvex) {
-    for (const sub of readBoxes(
-      videoMoov,
-      videoMvex.start + videoMvex.headerSize,
-      videoMvex.end,
-    )) {
-      if (sub.type !== "trex")
-        mvexChildren.push(videoMoov.slice(sub.start, sub.end));
-    }
-  }
-  const videoTrex = videoMvex
+  const videoMvexBoxes = videoMvex
     ? readBoxes(
         videoMoov,
         videoMvex.start + videoMvex.headerSize,
         videoMvex.end,
-      ).find((b) => b.type === "trex")
-    : undefined;
+      )
+    : [];
+  let videoTrex: BoxHeader | undefined;
+  for (const sub of videoMvexBoxes) {
+    if (sub.type === "trex") {
+      if (!videoTrex) videoTrex = sub;
+    } else {
+      mvexChildren.push(videoMoov.slice(sub.start, sub.end));
+    }
+  }
   const audioTrex = audioMvex
     ? readBoxes(
         audioMoov,
@@ -825,12 +822,20 @@ function patchMoofAndMdat(
   for (let i = 0; i < boxes.length; i++) {
     const box = boxes[i]!;
     if (box.type !== "moof") continue;
-    const nextBox = boxes[i + 1];
-    if (!nextBox || nextBox.type !== "mdat") continue;
-    i++;
+    let mdatBox: BoxHeader | undefined;
+    for (let j = i + 1; j < boxes.length; j++) {
+      const candidate = boxes[j]!;
+      if (candidate.type === "moof") break;
+      if (candidate.type === "mdat") {
+        mdatBox = candidate;
+        i = j;
+        break;
+      }
+    }
+    if (!mdatBox) continue;
 
     const moof = segment.slice(box.start, box.end);
-    const mdat = segment.subarray(nextBox.start, nextBox.end);
+    const mdat = segment.subarray(mdatBox.start, mdatBox.end);
     const moofOffset = outputOffset.current;
 
     for (const child of readBoxes(moof, box.headerSize, moof.length)) {
@@ -844,7 +849,7 @@ function patchMoofAndMdat(
       }
       if (child.type !== "traf") continue;
       let firstTrunOrigOffset: number | null = null;
-      const newBaseOffset = moof.length + nextBox.headerSize;
+      const newBaseOffset = moof.length + mdatBox.headerSize;
       for (const sub of readBoxes(
         moof,
         child.start + child.headerSize,

@@ -1,4 +1,5 @@
 import { runResearchChecks } from "./research-checks.mjs";
+import { runMediaThreadChecks } from "./media-thread-checks.mjs";
 import { chromium, firefox } from "playwright";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1172,6 +1173,11 @@ try {
     context,
     output,
     popupURL: `chrome-extension://${extensionId}/popup.html`,
+  });
+  await runMediaThreadChecks({
+    check,
+    context,
+    output,
   });
   await runImprovementChecks({
     check,

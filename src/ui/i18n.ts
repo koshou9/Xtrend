@@ -212,6 +212,19 @@ const en = {
   streamCancelled: "Stream download cancelled",
   downloadUnavailable:
     "Direct download is only available inside the browser extension.",
+  threadRead: "Read thread",
+  threadDialog: "Thread reader",
+  threadCount: "{n} posts loaded",
+  threadCopy: "Copy thread",
+  threadDownload: "Download Markdown",
+  threadSave: "Save to library",
+  threadTag: "thread",
+  threadPassiveHint:
+    "Only posts loaded on this page are shown. Scroll the original page to load more and this reader updates automatically.",
+  threadIncomplete:
+    "Some text on this post is truncated on the page; expand it on X to capture the full text.",
+  threadMedia: "Media",
+  threadCopied: "Thread copied as Markdown",
 };
 type Key = keyof typeof en;
 const zh: Record<Key, string> = {
@@ -414,6 +427,19 @@ const zh: Record<Key, string> = {
   streamSaved: "已保存合成视频",
   streamCancelled: "已取消下载",
   downloadUnavailable: "请在浏览器扩展环境中使用下载功能。",
+  threadRead: "阅读串文",
+  threadDialog: "串文阅读",
+  threadCount: "已载入 {n} 条串文",
+  threadCopy: "复制整串",
+  threadDownload: "下载文稿",
+  threadSave: "存入收藏夹",
+  threadTag: "串文",
+  threadPassiveHint:
+    "仅整理当前页面已加载的串文；向下滚动原页面载入更多内容后，这里会自动补齐。",
+  threadIncomplete:
+    "该条正文在页面上被折叠，可在原帖点开“显示更多”以补全文字。",
+  threadMedia: "查看视频/媒体",
+  threadCopied: "已复制整串文稿",
 };
 const ja: Record<Key, string> = {
   rankingSettings: "ランキング設定",
@@ -625,6 +651,19 @@ const ja: Record<Key, string> = {
   streamSaved: "結合した動画を保存しました",
   streamCancelled: "ダウンロードをキャンセルしました",
   downloadUnavailable: "ダウンロード機能は拡張機能でのみ利用できます。",
+  threadRead: "スレッドを読む",
+  threadDialog: "スレッドリーダー",
+  threadCount: "{n}件のポストを読み込み済み",
+  threadCopy: "スレッドをコピー",
+  threadDownload: "Markdownを保存",
+  threadSave: "コレクションに保存",
+  threadTag: "スレッド",
+  threadPassiveHint:
+    "このページで読み込み済みのポストのみ表示しています。元ページをスクロールして続きを読み込むと自動で追加されます。",
+  threadIncomplete:
+    "このポストの本文は一部省略されています。元ポストで展開すると全文を取得できます。",
+  threadMedia: "メディア",
+  threadCopied: "スレッドをコピーしました",
 };
 export type TranslationKey = Key;
 export const dictionaries = { en, zh, ja };

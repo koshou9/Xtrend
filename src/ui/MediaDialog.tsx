@@ -159,9 +159,7 @@ export function MediaDialog({
       const base = mediaFilename(
         current,
         index,
-        target.track.container === "ts"
-          ? "https://video.twimg.com/stream.ts"
-          : "https://video.twimg.com/stream.mp4",
+        "https://video.twimg.com/stream.mp4",
         item.kind,
         false,
       );
@@ -241,14 +239,18 @@ export function MediaDialog({
     setStatus(null);
     try {
       let usedStream = false;
+      let started = 0;
       for (const { item, index } of downloadable) {
         const mode = await runDownload(item, index);
+        if (mode) started++;
         if (mode === "stream") usedStream = true;
       }
-      setStatus({
-        text: usedStream ? t("streamSaved") : t("downloadStarted"),
-        error: false,
-      });
+      if (started > 0) {
+        setStatus({
+          text: usedStream ? t("streamSaved") : t("downloadStarted"),
+          error: false,
+        });
+      }
     } catch (error) {
       const aborted = error instanceof Error && error.name === "AbortError";
       setStatus({

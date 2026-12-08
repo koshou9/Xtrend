@@ -142,6 +142,11 @@ export function cleanTweet(v: unknown): Tweet | null {
       typeof v.replyTo === "string" && /^\d{1,30}$/.test(v.replyTo)
         ? v.replyTo
         : null,
+    conversationId:
+      typeof v.conversationId === "string" &&
+      /^\d{1,30}$/.test(v.conversationId)
+        ? v.conversationId
+        : null,
     url: `https://x.com/${a.handle}/status/${v.id}`,
   };
 }

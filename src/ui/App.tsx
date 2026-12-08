@@ -9,6 +9,7 @@ import { StarMap } from "./StarMap";
 import { GrokAssistant } from "./GrokAssistant";
 import { ImageReader } from "./ImageReader";
 import { MediaDialog } from "./MediaDialog";
+import { ThreadReader } from "./ThreadReader";
 import { RankingSettings } from "./RankingSettings";
 import { TweetConnection } from "./TweetConnection";
 import { usePalette } from "./palette";
@@ -105,8 +106,16 @@ export function App({
       {modal?.type === "media" && (
         <MediaDialog model={model} tweet={modal.tweet} />
       )}
+      {modal?.type === "thread" && (
+        <ThreadReader model={model} tweet={modal.tweet} />
+      )}
       {modal?.type === "saved" && (
-        <SavedDialog model={model} tweet={modal.tweet} />
+        <SavedDialog
+          model={model}
+          tweet={modal.tweet}
+          preferIncoming={modal.preferIncoming}
+          defaultTags={modal.defaultTags}
+        />
       )}
       {modal?.type === "filtered" && <FilteredPosts model={model} />}
       {modal?.type === "batch" && <BatchExport model={model} />}

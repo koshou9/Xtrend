@@ -123,9 +123,6 @@ export async function inspectStreams(
             const id = `hls:${v.uri}:${audioMatch?.uri ?? ""}`;
             if (seenIds.has(id)) continue;
             seenIds.add(id);
-            const hasCodecAudio = Boolean(
-              v.codecs?.toLowerCase().includes("mp4a"),
-            );
             structuredTracks.push({
               id,
               sourceKind: "hls",
@@ -133,7 +130,6 @@ export async function inspectStreams(
               bandwidth: v.bandwidth,
               ...(v.width ? { width: v.width } : {}),
               ...(v.height ? { height: v.height } : {}),
-              hasAudio: Boolean(audioMatch) || hasCodecAudio,
               container: "fmp4",
               videoPlaylistUrl: v.uri,
               ...(audioMatch ? { audioPlaylistUrl: audioMatch.uri } : {}),
@@ -148,7 +144,6 @@ export async function inspectStreams(
               sourceKind: "hls",
               label: `HLS (${parsed.segments.length})`,
               bandwidth: 0,
-              hasAudio: true,
               container: parsed.container,
               videoSegments: {
                 ...(parsed.init ? { init: parsed.init } : {}),
@@ -171,9 +166,6 @@ export async function inspectStreams(
           const id = `dash:${source.url}:${v.id}`;
           if (seenIds.has(id)) continue;
           seenIds.add(id);
-          const hasCodecAudio = Boolean(
-            v.codecs?.toLowerCase().includes("mp4a"),
-          );
           structuredTracks.push({
             id,
             sourceKind: "dash",
@@ -181,7 +173,6 @@ export async function inspectStreams(
             bandwidth: v.bandwidth,
             ...(v.width ? { width: v.width } : {}),
             ...(v.height ? { height: v.height } : {}),
-            hasAudio: Boolean(audioTrack) || hasCodecAudio,
             container: "fmp4",
             videoSegments: {
               ...(v.init ? { init: v.init } : {}),

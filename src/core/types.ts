@@ -50,6 +50,7 @@ export interface Tweet {
   complete: boolean;
   source: "graphql" | "page";
   replyTo?: string | null;
+  conversationId?: string | null;
 }
 export type Column = "post" | "views" | "speed";
 export type RankingField =

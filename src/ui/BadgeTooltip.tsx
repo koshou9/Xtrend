@@ -54,7 +54,7 @@ export function BadgeTooltip({
       if (!event.composedPath().includes(card)) close();
     };
     const onScroll = (event: Event) => {
-      // Ignore browser focus-reveal scrolling right as the tooltip opens.
+      // Ignore browser focus-reveal scrolling on the first animation frame after mount.
       if (event.isTrusted && !armed) return;
       dismiss(event);
     };
@@ -67,11 +67,15 @@ export function BadgeTooltip({
         close();
       }
     };
+    const armTimer = setTimeout(() => {
+      armed = true;
+    }, 0);
     document.addEventListener("scroll", onScroll, true);
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape, true);
     window.addEventListener("resize", close);
     return () => {
+      clearTimeout(armTimer);
       cancelAnimationFrame(armFrame);
       observer.disconnect();
       document.removeEventListener("scroll", onScroll, true);

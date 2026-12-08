@@ -422,6 +422,66 @@ describe("notification delivery controls", () => {
     expect(sends).toBe(0);
     expect((await engine.list())[0]?.pushStatus).toBe("off");
   });
+  it("flushes eligible entries while marking only ineligible ones off, and ignores backward clock steps when cooldownMinutes is 0", async () => {
+    let now = 1_700_000_000_000;
+    const sentIds: string[] = [];
+    let config: Settings = {
+      ...settings(),
+      monitoring: {
+        ...settings().monitoring,
+        accounts: ["alice", "bob"],
+      },
+      notifications: { ...validateNotifications(null), mergeMinutes: 1 },
+    };
+    const store = memory();
+    const engine = new MonitorEngine(
+      store,
+      async () => config,
+      async (h, _s, batch) => {
+        for (const item of batch ?? [h]) sentIds.push(item.id);
+        return "sent";
+      },
+      () => now,
+    );
+    await engine.record({
+      ...hit("1", now),
+      author: { id: "1", name: "Alice", handle: "alice" },
+      reasons: ["account:@alice"],
+    });
+    await engine.record({
+      ...hit("2", now),
+      author: { id: "2", name: "Bob", handle: "bob" },
+      reasons: ["account:@bob"],
+    });
+    config = {
+      ...config,
+      monitoring: { ...config.monitoring, accounts: ["bob"] },
+    };
+    now += 61_000;
+    await engine.flush();
+    expect(sentIds).toEqual(["2"]);
+    const afterFlush = await engine.list();
+    expect(afterFlush.find((e) => e.id === "1")?.pushStatus).toBe("off");
+    expect(afterFlush.find((e) => e.id === "2")?.pushStatus).toBe("sent");
+
+    // Step the clock backward; cooldownMinutes = 0 should still allow sending.
+    config = {
+      ...config,
+      notifications: {
+        ...validateNotifications(null),
+        mergeMinutes: 0,
+        cooldownMinutes: 0,
+      },
+    };
+    now -= 10_000;
+    const third = await engine.record({
+      ...hit("3", now),
+      author: { id: "2", name: "Bob", handle: "bob" },
+      reasons: ["account:@bob"],
+    });
+    expect(third?.pushStatus).toBe("sent");
+    expect(sentIds).toEqual(["2", "3"]);
+  });
   it("applies individual account thresholds instead of the common values", () => {
     const config = {
       ...settings().monitoring,

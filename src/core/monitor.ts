@@ -16,6 +16,7 @@ import {
 } from "./metrics";
 import { fold } from "./filtering";
 import { boundedText } from "./response";
+import { trustedEndpointURL } from "./ai";
 
 export const MONITOR_KEY = "monitor-events:v1";
 const TTL = 30 * 86400000;
@@ -404,6 +405,16 @@ export class MonitorEngine {
     settings: Settings,
     automatic = false,
   ): Promise<PushStatus> {
+    const current = await this.settings();
+    if (
+      !current.bark.enabled ||
+      (automatic &&
+        (!current.monitoring.enabled ||
+          !entries.every((entry) => eligibleHit(entry, current.monitoring)))) ||
+      current.bark.server !== settings.bark.server ||
+      current.bark.deviceKey !== settings.bark.deviceKey
+    )
+      return "off";
     const raw = (await this.storage.get(CONTROL)) as
       | { attempts?: number[]; failureUntil?: number; lastSent?: number }
       | undefined;
@@ -415,7 +426,9 @@ export class MonitorEngine {
     if (typeof raw?.failureUntil === "number" && raw.failureUntil > now)
       return "backoff";
     if (
+      settings.notifications.cooldownMinutes > 0 &&
       typeof raw?.lastSent === "number" &&
+      raw.lastSent <= now &&
       now - raw.lastSent < settings.notifications.cooldownMinutes * 60000
     )
       return "limited";
@@ -425,16 +438,6 @@ export class MonitorEngine {
       lastSent: raw?.lastSent ?? null,
       failureUntil: 0,
     });
-    const current = await this.settings();
-    if (
-      !current.bark.enabled ||
-      (automatic &&
-        (!current.monitoring.enabled ||
-          !entries.every((entry) => eligibleHit(entry, current.monitoring)))) ||
-      current.bark.server !== settings.bark.server ||
-      current.bark.deviceKey !== settings.bark.deviceKey
-    )
-      return "off";
     const status = await this.send(entries[0]!, current, entries).catch(
       () => "failed" as const,
     );
@@ -532,8 +535,13 @@ export class MonitorEngine {
               (e.dueAt ?? e.at) <= this.now(),
           )
           .reverse();
-        for (let i = 0; i < pending.length; i += 10) {
-          const group = pending.slice(i, i + 10),
+        const eligible: MonitorEvent[] = [];
+        for (const entry of pending) {
+          if (eligibleHit(entry, settings.monitoring)) eligible.push(entry);
+          else entry.pushStatus = "off";
+        }
+        for (let i = 0; i < eligible.length; i += 10) {
+          const group = eligible.slice(i, i + 10),
             status = await this.attempt(group, settings, true);
           if (status === "limited" || status === "backoff") break;
           for (const entry of group) {
@@ -551,26 +559,7 @@ export class MonitorEngine {
   }
 }
 export function barkServer(value: string): URL {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error("invalidBark");
-  }
-  if (
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    !(
-      url.protocol === "https:" ||
-      (url.protocol === "http:" &&
-        ["localhost", "127.0.0.1"].includes(url.hostname))
-    )
-  )
-    throw new Error("invalidBark");
-  url.pathname = url.pathname.replace(/\/+$/, "");
-  return url;
+  return trustedEndpointURL(value, "invalidBark");
 }
 export function validBark(value: BarkSettings): boolean {
   try {

@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mock = vi.hoisted(() => ({
   data: {} as Record<string, any>,
   remove: vi.fn(),
   create: vi.fn(),
+  update: vi.fn(),
   sendMessage: vi.fn(),
 }));
 vi.mock("wxt/browser", () => ({
@@ -25,6 +26,7 @@ vi.mock("wxt/browser", () => ({
     tabs: {
       remove: mock.remove,
       create: mock.create,
+      update: mock.update,
       sendMessage: mock.sendMessage,
     },
   },
@@ -39,7 +41,10 @@ describe("native X tab boundary", () => {
   const key = "xtrend-native-job:" + token;
   beforeEach(() => {
     mock.data = {};
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
   it("rejects arbitrary sites and malformed commands before opening a tab", async () => {
     await expect(
@@ -108,5 +113,84 @@ describe("native X tab boundary", () => {
     mock.data[key] = { token, owner: 10, tabId: 21, expires: Date.now() - 1 };
     await cleanupNativeTabs();
     expect(mock.remove).toHaveBeenCalledWith(21);
+  });
+  it("completes a paginated graph native tab flow and closes only when finished", async () => {
+    vi.useFakeTimers();
+    const observedAt = Date.now();
+    mock.create.mockResolvedValue({ id: 42 });
+    mock.update.mockResolvedValue({});
+    mock.sendMessage
+      .mockResolvedValueOnce({
+        reply: { page: { cursor: "page-2", relations: [], observedAt } },
+      })
+      .mockResolvedValueOnce({
+        reply: { page: { cursor: null, relations: [], observedAt } },
+      });
+    const pending = nativeTabMessage(
+      {
+        type: "xtrend:native-request",
+        id: "req-1",
+        command: { type: "graph", tweetId: "100", kind: "repost" },
+      },
+      { url: "https://x.com/home", tab: { id: 10, windowId: 1 } },
+    );
+    await vi.waitFor(() => expect(mock.update).toHaveBeenCalledTimes(1));
+    const jobToken = Object.values(mock.data)[0].token as string;
+    await nativeTabMessage(
+      { type: "xtrend:native-ready", token: jobToken },
+      { url: "https://x.com/i/status/100/retweets", tab: { id: 42 } },
+    );
+    await vi.advanceTimersByTimeAsync(250);
+    expect(await pending).toEqual({
+      page: { cursor: "page-2", relations: [], observedAt },
+    });
+    expect(mock.remove).not.toHaveBeenCalled();
+    const second = await nativeTabMessage(
+      {
+        type: "xtrend:native-request",
+        id: "req-2",
+        command: {
+          type: "graph",
+          tweetId: "100",
+          kind: "repost",
+          cursor: "page-2",
+        },
+      },
+      { url: "https://x.com/home", tab: { id: 10, windowId: 1 } },
+    );
+    expect(second).toEqual({
+      page: { cursor: null, relations: [], observedAt },
+    });
+    expect(mock.remove).toHaveBeenCalledWith(42);
+  });
+  it("leaves the active tab intact when the native relay reports busy", async () => {
+    mock.data[key] = {
+      token,
+      owner: 10,
+      tabId: 20,
+      key: "100:repost",
+      requestId: "in-flight-id",
+      ready: true,
+      expires: Date.now() + 10000,
+    };
+    mock.sendMessage.mockResolvedValueOnce({ error: "busy" });
+    await expect(
+      nativeTabMessage(
+        {
+          type: "xtrend:native-request",
+          id: "overlapping-id",
+          command: {
+            type: "graph",
+            tweetId: "100",
+            kind: "repost",
+            cursor: "cursor-1",
+          },
+        },
+        { url: "https://x.com/home", tab: { id: 10 } },
+      ),
+    ).rejects.toThrow("busy");
+    expect(mock.remove).not.toHaveBeenCalled();
+    expect(mock.data[key]).toBeDefined();
+    expect(mock.data[key].requestId).toBe("in-flight-id");
   });
 });

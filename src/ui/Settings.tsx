@@ -10,21 +10,20 @@ import {
 } from "lucide-react";
 import type { Settings } from "../core/types";
 import { translator } from "./i18n";
-import { LocalNote, Wordmark } from "./shared";
+import { LocalNote } from "./shared";
 import { usePalette } from "./palette";
 import { difference } from "../core/preferences";
 import { enhanceT } from "./enhance-i18n";
+import { version } from "../../package.json";
 export function SettingsView({
   initial,
   save,
   clearCache,
-  popup = false,
   openRanking,
 }: {
   initial: Settings;
   save: (settings: Partial<Settings>) => Promise<void>;
   clearCache: () => Promise<void>;
-  popup?: boolean;
   openRanking?: () => void;
 }) {
   const [draft, setDraft] = useState(initial),
@@ -70,23 +69,7 @@ export function SettingsView({
     Number.isFinite(Number(viral)) &&
     Number(viral) > Number(rising);
   return (
-    <div
-      className={`xt-settings ${popup ? "popup" : ""}`}
-      style={palette}
-      data-theme={draft.theme}
-    >
-      {popup && (
-        <header className="xt-popup-header">
-          <Wordmark />
-          <LocalNote text={t("local")} />
-        </header>
-      )}
-      {popup && (
-        <div className="xt-settings-intro">
-          <h1>{t("settings")}</h1>
-          <p>{t("settingsHint")}</p>
-        </div>
-      )}
+    <div className="xt-settings" style={palette} data-theme={draft.theme}>
       <form
         data-dirty={dirty || undefined}
         onSubmit={async (e) => {
@@ -266,7 +249,7 @@ export function SettingsView({
           <Trash2 size={13} />
           {t("clearCache")}
         </button>
-        <small>Xtrend 0.2.0 · MIT</small>
+        <small>Xtrend {version} · MIT</small>
       </footer>
     </div>
   );

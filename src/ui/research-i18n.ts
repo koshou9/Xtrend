@@ -66,7 +66,6 @@ const en = {
   off: "Off",
   refreshHelp:
     "After updating Xtrend, refresh your open X pages. If a tool fails, check your X login, refresh the page, then retry; wait if X limits requests.",
-  exportSelected: "Export selected posts",
 } as const;
 type Key = keyof typeof en;
 const zh: Record<Key, string> = {
@@ -131,7 +130,6 @@ const zh: Record<Key, string> = {
   off: "关闭",
   refreshHelp:
     "更新Xtrend后，请刷新已经打开的X页面。工具失败时，先确认X已登录、刷新页面再重试；遇到次数限制请稍后再试。",
-  exportSelected: "导出所选帖子",
 };
 const ja: Record<Key, string> = {
   library: "保存した投稿",
@@ -198,7 +196,6 @@ const ja: Record<Key, string> = {
   off: "オフ",
   refreshHelp:
     "Xtrend更新後は開いているXページを再読み込みしてください。失敗時はログインを確認し再読み込みして再試行。利用制限の場合は時間を置いてください。",
-  exportSelected: "選択した投稿を書き出す",
 };
 export const researchT =
   (language: Language) =>

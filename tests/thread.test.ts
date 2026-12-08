@@ -167,4 +167,10 @@ describe("thread collection, markdown export, and saved merge", () => {
       }),
     ).not.toBeNull();
   });
+
+  it("handles out-of-range createdAt timestamps in threadToMarkdown without throwing", () => {
+    const t1 = makeTweet("1", { createdAt: 9e15 });
+    const md = threadToMarkdown([t1], "en");
+    expect(md).toContain("Date unavailable");
+  });
 });

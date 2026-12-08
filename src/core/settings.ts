@@ -92,6 +92,12 @@ export function validateSettings(input: unknown): Settings {
         ),
       ]
     : defaults.rankingScopes;
+  const template =
+    typeof v.template === "string" &&
+    v.template.trim() &&
+    v.template.length <= 12000
+      ? v.template
+      : defaults.template;
   return {
     ...defaults,
     rising,
@@ -99,14 +105,7 @@ export function validateSettings(input: unknown): Settings {
     columns,
     rankingFields,
     rankingScopes,
-    ai: validateAi(
-      v.ai,
-      typeof v.template === "string" &&
-        v.template.trim() &&
-        v.template.length <= 12000
-        ? v.template
-        : DEFAULT_TEMPLATE,
-    ),
+    ai: validateAi(v.ai, template),
     filtering: validateFiltering(v.filtering),
     appearance: validateAppearance(v.appearance),
     monitoring: validateMonitoring(v.monitoring),
@@ -168,20 +167,6 @@ export function validateSettings(input: unknown): Settings {
       Number.isFinite(v.position.y)
         ? { x: v.position.x, y: v.position.y }
         : null,
-    template:
-      typeof v.template === "string" &&
-      v.template.trim() &&
-      v.template.length <= 12000
-        ? v.template
-        : defaults.template,
+    template,
   };
-}
-export function fillTemplate(
-  template: string,
-  values: { author: string; text: string; language: string },
-): string {
-  return template.replace(
-    /\{\{(author|text|language)\}\}/g,
-    (_, key: keyof typeof values) => values[key],
-  );
 }

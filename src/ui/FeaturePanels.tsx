@@ -19,6 +19,7 @@ import { hubT } from "./hub-i18n";
 import type { HubKey } from "./hub-i18n";
 import { useSyncedText } from "./useSyncedText";
 import { enhanceT } from "./enhance-i18n";
+import { downloadText } from "./files";
 
 export interface PanelProps {
   settings: Settings;
@@ -106,28 +107,19 @@ export function FilterPanel({ settings, update, notify }: PanelProps) {
         </button>
         <button
           className="xt-text-button"
-          onClick={() => {
-            const url = URL.createObjectURL(
-              new Blob(
-                [
-                  JSON.stringify(
-                    {
-                      version: 1,
-                      rules: [...f.importedRules, ...f.customRules],
-                    },
-                    null,
-                    2,
-                  ),
-                ],
-                { type: "application/json" },
+          onClick={() =>
+            downloadText(
+              "xtrend-rules.json",
+              JSON.stringify(
+                {
+                  version: 1,
+                  rules: [...f.importedRules, ...f.customRules],
+                },
+                null,
+                2,
               ),
-            );
-            const anchor = document.createElement("a");
-            anchor.href = url;
-            anchor.download = "xtrend-rules.json";
-            anchor.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-          }}
+            )
+          }
         >
           <Download size={14} />
           {t("exportRules")}
@@ -358,11 +350,12 @@ export function FilterPanel({ settings, update, notify }: PanelProps) {
             <button
               className="xt-icon"
               aria-label={`${t("remove")} ${rule.label}`}
-              onClick={() =>
+              onClick={() => {
+                if (editing === rule.id) setEditing(null);
                 void commit({
                   customRules: f.customRules.filter((r) => r.id !== rule.id),
-                }).catch(() => {})
-              }
+                }).catch(() => {});
+              }}
             >
               <Trash2 size={14} />
             </button>
@@ -523,12 +516,13 @@ export function AppearancePanel({ settings, update, notify }: PanelProps) {
                 <button
                   className="xt-text-button"
                   aria-label={`${t("remove")} ${card.name}`}
-                  onClick={() =>
+                  onClick={() => {
+                    if (editing === card.id) setEditing(null);
                     void commit({
                       selected: a.selected === card.id ? "warm" : a.selected,
                       custom: a.custom.filter((p) => p.id !== card.id),
-                    }).catch(() => {})
-                  }
+                    }).catch(() => {});
+                  }}
                 >
                   {t("remove")}
                 </button>

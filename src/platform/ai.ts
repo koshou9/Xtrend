@@ -1,7 +1,7 @@
 import { browser } from "wxt/browser";
 import { aiEndpoint, type AiSettings } from "../core/ai";
 import { boundedText } from "../core/response";
-import { barkPermission } from "./monitoring";
+import { barkPermission, originPattern } from "./monitoring";
 
 export const AI_KEYS = "ai-keys:v1";
 export async function requestAi(
@@ -49,14 +49,14 @@ export async function requestAi(
 }
 export async function generateAi(ai: AiSettings, prompt: unknown) {
   if (ai.provider === "grok") throw new Error("invalidAiConfig");
-  const origin = aiEndpoint(ai[ai.provider].endpoint).origin;
-  if (!(await barkPermission(origin + "/*")))
+  const url = aiEndpoint(ai[ai.provider].endpoint);
+  if (!(await barkPermission(originPattern(url))))
     throw new Error("permissionDenied");
   const keys = ((await browser.storage.local.get(AI_KEYS))[AI_KEYS] ??
     {}) as Record<string, string>;
   return requestAi(
     ai,
     prompt,
-    ai.provider === "openai" ? (keys[origin] ?? "") : "",
+    ai.provider === "openai" ? (keys[url.origin] ?? "") : "",
   );
 }

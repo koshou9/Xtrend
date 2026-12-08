@@ -77,12 +77,7 @@ export function UtilitiesPanel({
                 </p>
                 <p>
                   {translator(settings.language)("star")} / Grok /{" "}
-                  {settings.language === "zh"
-                    ? "临时模式"
-                    : settings.language === "ja"
-                      ? "一時モード"
-                      : "Temporary"}
-                  :{" "}
+                  {translator(settings.language)("temporary")}:{" "}
                   {[
                     page.capabilities.reposts || page.capabilities.quotes,
                     page.capabilities.grok,

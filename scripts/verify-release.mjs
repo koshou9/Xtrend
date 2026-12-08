@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { writeFile, mkdir, readFile } from "node:fs/promises";
+import { writeFile, mkdir, readFile, rm } from "node:fs/promises";
 import { implementationHash } from "./fingerprint.mjs";
 
 const initial = await implementationHash();
@@ -11,6 +11,7 @@ const run = (command, args) =>
       code === 0 ? resolve() : reject(new Error(`${command} failed (${code})`)),
     );
   });
+await rm("test-results", { recursive: true, force: true });
 await mkdir("test-results", { recursive: true });
 await run("npm", ["run", "format:check"]);
 await run("npm", ["run", "check"]);
@@ -35,7 +36,7 @@ try {
     server = spawn(
       "npm",
       ["run", "preview", "--", "--port", "5179", "--strictPort"],
-      { stdio: "ignore" },
+      { detached: true, stdio: "ignore" },
     );
     let ready = false;
     for (let i = 0; i < 30; i++) {
@@ -87,6 +88,8 @@ try {
     );
   if (
     !units.success ||
+    !Array.isArray(browsers.results) ||
+    !browsers.results.length ||
     browsers.results.some((r) => r.status !== "passed") ||
     !Array.isArray(ai.results) ||
     !ai.results.length
@@ -109,5 +112,9 @@ try {
   );
   console.log("Release verification passed:", stamp);
 } finally {
-  if (server) server.kill("SIGTERM");
+  if (server?.pid) {
+    try {
+      process.kill(-server.pid, "SIGTERM");
+    } catch {}
+  }
 }

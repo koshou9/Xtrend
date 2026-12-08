@@ -1,5 +1,5 @@
 import type { LibraryPort } from "../core/research";
-import { remoteLibrary } from "./storage";
+import { remoteLibrary, sendMessage } from "./storage";
 import { browser } from "wxt/browser";
 import type {
   BarkSettings,
@@ -47,17 +47,29 @@ export interface Diagnostics {
   }[];
 }
 let supportsDataConsent: boolean | null = import.meta.env.FIREFOX ? null : true;
-if (import.meta.env.FIREFOX && browser.permissions?.getAll)
-  void browser.permissions
-    .getAll()
-    .then((value) => {
-      supportsDataConsent = Array.isArray((value as any).data_collection);
-    })
-    .catch(() => {
-      supportsDataConsent = false;
-    });
+try {
+  if (import.meta.env.FIREFOX && browser.permissions?.getAll)
+    void browser.permissions
+      .getAll()
+      .then((value) => {
+        supportsDataConsent = Array.isArray((value as any).data_collection);
+      })
+      .catch(() => {
+        supportsDataConsent = false;
+      });
+} catch {
+  supportsDataConsent = false;
+}
+export const originPattern = (u: URL): string =>
+  `${u.protocol}//${u.hostname}/*`;
 export async function barkPermission(origin: string): Promise<boolean> {
-  if (!(await browser.permissions.contains({ origins: [origin] })))
+  let pattern = origin;
+  try {
+    pattern = originPattern(new URL(origin));
+  } catch {
+    /* Preserve match pattern if already stripped or unparseable as a URL. */
+  }
+  if (!(await browser.permissions.contains({ origins: [pattern] })))
     return false;
   if (!import.meta.env.FIREFOX) return true;
   const permissions = await browser.permissions.getAll();
@@ -66,22 +78,26 @@ export async function barkPermission(origin: string): Promise<boolean> {
     (permissions as any).data_collection.includes("websiteContent")
   );
 }
-async function message<T>(value: unknown): Promise<T> {
-  const result = await browser.runtime.sendMessage(value);
-  if (!result?.ok) throw new Error(result?.error ?? "operationFailed");
-  return result.value as T;
+const message = <T>(value: unknown) => sendMessage<T>(value, "operationFailed");
+function requestHostPermission(url: URL): Promise<boolean> {
+  if (supportsDataConsent === null)
+    return Promise.reject(new Error("permissionPending"));
+  if (!supportsDataConsent) return Promise.reject(new Error("firefoxUpgrade"));
+  // Request synchronously in the user's click handler, before storage or other awaits.
+  return browser.permissions.request({
+    origins: [originPattern(url)],
+    ...(import.meta.env.FIREFOX ? { data_collection: ["websiteContent"] } : {}),
+  } as Parameters<typeof browser.permissions.request>[0]);
 }
 export const hubServices: HubServices = {
   configureAi: (ai, key) => message({ type: "xtrend:ai-config", ai, key }),
   authorizeAi(ai) {
     if (ai.provider === "grok") return Promise.resolve(true);
-    const origin = aiEndpoint(ai[ai.provider].endpoint).origin;
-    return browser.permissions.request({
-      origins: [origin + "/*"],
-      ...(import.meta.env.FIREFOX
-        ? { data_collection: ["websiteContent"] }
-        : {}),
-    } as Parameters<typeof browser.permissions.request>[0]);
+    try {
+      return requestHostPermission(aiEndpoint(ai[ai.provider].endpoint));
+    } catch (error) {
+      return Promise.reject(error);
+    }
   },
   async checkGrok() {
     const [tab] = await browser.tabs.query({
@@ -107,20 +123,7 @@ export const hubServices: HubServices = {
   clearEvents: () => message({ type: "xtrend:monitor-clear" }),
   authorizeBark(config) {
     if (!validBark(config)) return Promise.reject(new Error("invalidBark"));
-    if (supportsDataConsent === null)
-      return Promise.reject(new Error("permissionPending"));
-    if (!supportsDataConsent)
-      return Promise.reject(new Error("firefoxUpgrade"));
-    // Request synchronously in the user's click handler, before storage or other awaits.
-    const permissions = {
-      origins: [barkServer(config.server).origin + "/*"],
-      ...(import.meta.env.FIREFOX
-        ? { data_collection: ["websiteContent"] }
-        : {}),
-    };
-    return browser.permissions.request(
-      permissions as Parameters<typeof browser.permissions.request>[0],
-    );
+    return requestHostPermission(barkServer(config.server));
   },
   testBark: () => message({ type: "xtrend:bark-test" }),
   retry: (key) => message({ type: "xtrend:monitor-retry", key }),

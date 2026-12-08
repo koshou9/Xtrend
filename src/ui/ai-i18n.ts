@@ -95,32 +95,46 @@ const en: Record<Key, string> = {
   preview: "Preview only: no connection to an AI service.",
 };
 const ja: Record<Key, string> = {
-  ...en,
   service: "AI コメントサービス",
   source: "サービス",
   config: "接続設定",
   generation: "生成設定",
   grok: "現在の X ログインを使用",
   compatible: "OpenAI 互換",
+  compatibleHint: "OpenAI、DeepSeek、OpenRouter など",
   local: "ローカルモデル",
   grokHint: "現在の X ログインを使用します。API キーは不要です。",
   endpoint: "サービス URL",
   model: "モデル名",
   key: "API キー",
+  keyHint:
+    "空欄のままにすると保存済みのキーを保持します。キーはこの端末のみに保存され、バックアップには含まれません。",
   count: "コメント数",
   save: "保存",
   check: "Grok の準備状況を確認",
+  ready:
+    "現在の X ページで生成できます。実行時に Grok の利用可否を確認します。",
+  unavailable: "先に X ページを開いてログインしてからもう一度お試しください。",
   templates: "AI 返信 — テンプレート",
   name: "テンプレート名",
   prompt: "指示",
   add: "追加",
   remove: "削除",
   restore: "既定に戻す",
+  help: "指示だけを書けば、不足している投稿本文やコードブロック形式は自動で補われます。本文の位置を指定したい場合は {{text}} を使ってください。生成前にテンプレートを選び、生成後に使う返信を 1 つ選びます。",
   temporary: "一時チャットを使用",
+  temporaryHint:
+    "Grok のプライベートモードを確認できない場合は生成を中止します。",
   options: "返信を選択",
   saved: "端末に保存しました",
   saving: "保存中…",
   failed: "保存に失敗しました。",
+  invalidAiConfig:
+    "サービス URL、モデル名、コメント数（1〜30）を確認してください。",
+  missingAiKey: "先にこのサービスの API キーを保存してください。",
+  permissionDenied: "このサービスへのアクセスが許可されていません。",
+  requestFailed:
+    "サービスに接続できませんでした。URL と起動状態を確認してください。",
   default: "標準",
   short: "短い中国語返信",
   sharp: "鋭い視点",
@@ -128,6 +142,7 @@ const ja: Record<Key, string> = {
   targeted: "具体的な返信",
   deep: "深い返信",
   custom: "新規テンプレート",
+  preview: "ここはプレビュー専用です。AI サービスには接続されません。",
 };
 export const aiT = (language: Language) => (key: Key) =>
   ({ en, zh, ja })[language][key];

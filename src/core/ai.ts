@@ -49,12 +49,12 @@ export function defaultAi(template: string): AiSettings {
     ],
   };
 }
-export function aiEndpoint(value: string): URL {
+export function trustedEndpointURL(value: string, errorCode: string): URL {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    throw new Error("invalidAiConfig");
+    throw new Error(errorCode);
   }
   if (
     url.username ||
@@ -67,8 +67,12 @@ export function aiEndpoint(value: string): URL {
         ["localhost", "127.0.0.1"].includes(url.hostname))
     )
   )
-    throw new Error("invalidAiConfig");
-  url.pathname = url.pathname.replace(/\/$/, "");
+    throw new Error(errorCode);
+  url.pathname = url.pathname.replace(/\/+$/, "");
+  return url;
+}
+export function aiEndpoint(value: string): URL {
+  const url = trustedEndpointURL(value, "invalidAiConfig");
   if (!url.pathname.endsWith("/chat/completions"))
     url.pathname += "/chat/completions";
   return url;

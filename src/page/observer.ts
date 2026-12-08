@@ -18,11 +18,10 @@ type Template = {
   body: Record<string, any> | null;
   at: number;
 };
-type GrokTemplate = Template & {
-  promptPath: string[];
-  temporaryPath: string[] | null;
-  conversationPaths: string[][];
-};
+export function filteredHeaders(headers: Headers): Record<string, string> {
+  const csrf = headers.get("x-csrf-token");
+  return csrf ? { "x-csrf-token": csrf } : {};
+}
 const isObject = (v: unknown): v is Record<string, any> =>
   !!v && typeof v === "object" && !Array.isArray(v);
 function parse(value: string | null): Record<string, any> | null {
@@ -37,7 +36,6 @@ export function allowedURL(value: string, origin: string): boolean {
   try {
     const u = new URL(value, origin);
     if (u.origin !== origin) return false;
-    if (u.pathname === "/i/api/2/grok/add_response.json") return true;
     if (!u.pathname.startsWith("/i/api/graphql/")) return false;
     const op = operation(u);
     return [
@@ -60,9 +58,6 @@ export function allowedURL(value: string, origin: string): boolean {
       "GenericTimelineById",
       "Retweeters",
       "QuoteTweets",
-      "CreateGrokConversation",
-      "CreateGrokConversationResponse",
-      "GrokAddResponse",
     ].includes(op);
   } catch {
     return false;
@@ -75,95 +70,6 @@ function variables(template: Template): Record<string, any> {
   return (
     template.body?.variables ?? parse(u.searchParams.get("variables")) ?? {}
   );
-}
-function findPaths(
-  value: unknown,
-  keys: string[],
-  path: string[] = [],
-): string[][] {
-  if (Array.isArray(value))
-    return value.flatMap((child, index) =>
-      findPaths(child, keys, [...path, String(index)]),
-    );
-  if (!isObject(value)) return [];
-  return Object.entries(value).flatMap(([key, child]) =>
-    keys.includes(key)
-      ? [[...path, key]]
-      : findPaths(child, keys, [...path, key]),
-  );
-}
-export function classifyGrok(
-  template: Template,
-  allowLinked = false,
-): GrokTemplate | null {
-  if (!template.body || template.method !== "POST") return null;
-  const pathname = new URL(template.url).pathname;
-  if (
-    !/grok/i.test(pathname) ||
-    !/(new|create|add_response|GrokConversation)/i.test(pathname)
-  )
-    return null;
-  // Only first-turn requests can be replayed. Never append a draft to an existing conversation.
-  const identifiers = findPaths(template.body, [
-    "conversationId",
-    "conversation_id",
-    "parentResponseId",
-    "parent_response_id",
-  ]);
-  for (const path of identifiers) {
-    let value: any = template.body;
-    for (const key of path) value = value[key];
-    if (
-      value !== null &&
-      value !== "" &&
-      value !== undefined &&
-      !(
-        allowLinked &&
-        ["conversationId", "conversation_id"].includes(path.at(-1)!)
-      )
-    )
-      return null;
-  }
-  // Attached files, previous messages and tool calls are never replayed.
-  let unsafe = false;
-  walk(template.body, (value) => {
-    for (const [key, child] of Object.entries(value)) {
-      if (
-        /attachment|history|messages|toolResults|imageAttachments|files/i.test(
-          key,
-        ) &&
-        child != null &&
-        child !== "" &&
-        (!Array.isArray(child) || child.length > 0)
-      )
-        unsafe = true;
-      if (
-        key === "responses" &&
-        (!Array.isArray(child) ||
-          child.length !== 1 ||
-          !isObject(child[0]) ||
-          child[0].sender !== 1 ||
-          typeof child[0].message !== "string")
-      )
-        unsafe = true;
-    }
-  });
-  if (unsafe) return null;
-  const promptPaths = findPaths(template.body, ["message", "prompt", "query"]);
-  if (promptPaths.length !== 1) return null;
-  const temporaryPaths = findPaths(template.body, [
-    "temporary",
-    "isTemporary",
-    "is_temporary",
-  ]);
-  return {
-    ...template,
-    promptPath: promptPaths[0]!,
-    temporaryPath: temporaryPaths.length === 1 ? temporaryPaths[0]! : null,
-    conversationPaths: identifiers.filter((path) =>
-      ["conversationId", "conversation_id"].includes(path.at(-1)!),
-    ),
-  };
 }
 export function extractGrokText(data: unknown): string {
   const result: string[] = [];
@@ -245,13 +151,11 @@ export function installObserver() {
   const originalFetch = window.fetch;
   const recent = new Map<string, ReturnType<typeof extractTweets>[number]>();
   const recentStreams = new Map<string, StreamSource>();
-  const controllers = new Map<string, AbortController>();
   let sessionFingerprint = "";
 
   const reset = () => {
     recent.clear();
     recentStreams.clear();
-    for (const controller of controllers.values()) controller.abort();
   };
   window.addEventListener("pagehide", () => {
     reset();
@@ -321,19 +225,6 @@ export function installObserver() {
       /* X responses must continue unchanged even when parsing fails. */
     }
   };
-  const filteredHeaders = (headers: Headers) => {
-    const allowed = [
-      "authorization",
-      "content-type",
-      "x-csrf-token",
-      "x-twitter-auth-type",
-      "x-twitter-active-user",
-      "x-twitter-client-language",
-    ];
-    return Object.fromEntries(
-      [...headers].filter(([key]) => allowed.includes(key)),
-    );
-  };
   window.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
     const promise = originalFetch.call(this, input, init);
     try {
@@ -384,17 +275,7 @@ export function installObserver() {
           try {
             safeInspect(template, JSON.parse(text));
           } catch {
-            if (classifyGrok(template)) {
-              const records = text.split("\n").flatMap((line) => {
-                try {
-                  return [JSON.parse(line.replace(/^data:\s*/, ""))];
-                } catch {
-                  return [];
-                }
-              });
-              if (records.some((record) => extractGrokText(record)))
-                safeInspect(template, records);
-            }
+            /* Non-JSON responses are ignored. */
           }
         })
         .catch(() => {});
@@ -474,10 +355,7 @@ export function installObserver() {
     }
     return send.call(this, body);
   };
-  const request = async (
-    command: Command,
-    signal: AbortSignal,
-  ): Promise<Reply> => {
+  const request = (command: Command): Reply => {
     if (command.type === "capabilities") {
       emit({
         tweets: [...recent.values()],
@@ -492,7 +370,6 @@ export function installObserver() {
       emit({ tweets: [], capabilities: capabilities() });
       return { capabilities: capabilities() };
     }
-    if (command.type === "cancel") return { capabilities: capabilities() };
     throw new Error("invalidRequest");
   };
   window.addEventListener("message", (event) => {
@@ -508,60 +385,24 @@ export function installObserver() {
       typeof id !== "string" ||
       id.length > 100 ||
       !isObject(command) ||
-      !["capabilities", "reset", "cancel"].includes(command.type)
+      !["capabilities", "reset"].includes(command.type)
     )
       return;
-    if (command.type === "cancel") {
-      controllers.get(String(command.target))?.abort();
-      return;
+    try {
+      window.postMessage(
+        {
+          channel: CHANNEL,
+          event: "reply",
+          id,
+          reply: request(command as Command),
+        },
+        location.origin,
+      );
+    } catch {
+      window.postMessage(
+        { channel: CHANNEL, event: "reply", id, error: "requestFailed" },
+        location.origin,
+      );
     }
-    if (controllers.size >= 3) return;
-    const controller = new AbortController();
-    controllers.set(id, controller);
-    const timer = setTimeout(() => controller.abort(), 60_000);
-    void request(command as Command, controller.signal)
-      .then((reply) => {
-        window.postMessage(
-          { channel: CHANNEL, event: "reply", id, reply },
-          location.origin,
-        );
-      })
-      .catch((error) => {
-        const message =
-          error instanceof Error
-            ? error.name === "AbortError"
-              ? "cancelled"
-              : error.message
-            : "requestFailed";
-        const safeCodes = [
-          "learnGraph",
-          "learnGrok",
-          "invalidRequest",
-          "invalidPrompt",
-          "temporaryUnavailable",
-          "refreshConnection",
-          "rateLimited",
-          "accessDenied",
-          "requestFailed",
-          "cancelled",
-          "slowDown",
-          "responseTooLarge",
-          "unrecognizedResponse",
-          "emptyResponse",
-        ];
-        window.postMessage(
-          {
-            channel: CHANNEL,
-            event: "reply",
-            id,
-            error: safeCodes.includes(message) ? message : "requestFailed",
-          },
-          location.origin,
-        );
-      })
-      .finally(() => {
-        clearTimeout(timer);
-        controllers.delete(id);
-      });
   });
 }

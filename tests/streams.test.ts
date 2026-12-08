@@ -816,4 +816,54 @@ describe("HLS & DASH stream extraction and parsing", () => {
       ),
     ).toBe(false);
   });
+
+  it("parses DASH SegmentList/SegmentURL/mediaRange, r=-1 timelines, and ignores out-of-range XML entities", () => {
+    const base = "https://video.twimg.com/ext_tw_video/99/pl/manifest.mpd";
+    const mpd = `<?xml version="1.0" encoding="UTF-8"?>
+<MPD mediaPresentationDuration="PT6S">
+  <Period>
+    <AdaptationSet contentType="video" mimeType="video/mp4">
+      <Representation id="list&#9999999;" width="640" height="360" bandwidth="800000">
+        <SegmentList>
+          <Initialization sourceURL="/ext_tw_video/99/vid/init.mp4" range="0-511"/>
+          <SegmentURL media="/ext_tw_video/99/vid/seg.m4s" mediaRange="512-1023"/>
+          <SegmentURL media="/ext_tw_video/99/vid/seg.m4s" mediaRange="1024-2047"/>
+        </SegmentList>
+      </Representation>
+    </AdaptationSet>
+    <AdaptationSet contentType="audio" mimeType="audio/mp4">
+      <SegmentTemplate timescale="1000" initialization="/ext_tw_video/99/aud/init.mp4" media="/ext_tw_video/99/aud/seg-$Number$.m4s">
+        <SegmentTimeline>
+          <S t="0" d="2000" r="-1"/>
+        </SegmentTimeline>
+      </SegmentTemplate>
+      <Representation id="aac" bandwidth="128000"/>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+
+    const parsed = parseDashMpd(mpd, base);
+    const vid = parsed.tracks.find((t) => t.mediaType === "video")!;
+    const aud = parsed.tracks.find((t) => t.mediaType === "audio")!;
+    expect(vid.id).toBe("list");
+    expect(vid.init).toEqual({
+      uri: "https://video.twimg.com/ext_tw_video/99/vid/init.mp4",
+      byteRange: { start: 0, end: 511 },
+    });
+    expect(vid.segments).toEqual([
+      {
+        uri: "https://video.twimg.com/ext_tw_video/99/vid/seg.m4s",
+        byteRange: { start: 512, end: 1023 },
+      },
+      {
+        uri: "https://video.twimg.com/ext_tw_video/99/vid/seg.m4s",
+        byteRange: { start: 1024, end: 2047 },
+      },
+    ]);
+    expect(aud.segments.map((s) => s.uri)).toEqual([
+      "https://video.twimg.com/ext_tw_video/99/aud/seg-1.m4s",
+      "https://video.twimg.com/ext_tw_video/99/aud/seg-2.m4s",
+      "https://video.twimg.com/ext_tw_video/99/aud/seg-3.m4s",
+    ]);
+  });
 });

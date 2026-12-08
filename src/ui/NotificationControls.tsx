@@ -34,11 +34,13 @@ export function NotificationControls({
           <span>{t("quiet")}</span>
           <input
             type="checkbox"
+            role="switch"
             checked={draft.quietEnabled}
             onChange={(e) =>
               setDraft({ ...draft, quietEnabled: e.target.checked })
             }
           />
+          <span className="xt-toggle" aria-hidden="true" />
         </label>
         <div className="xt-hub-two">
           <label>

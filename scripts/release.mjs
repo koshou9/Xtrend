@@ -44,15 +44,9 @@ for (const browser of ["chrome", "edge", "firefox"]) {
   );
 }
 await mkdir(join(out, "licenses"), { recursive: true });
-for (const pkg of ["react", "react-dom", "lucide-react", "@fontsource/geist"]) {
-  const dir = join("node_modules", pkg),
-    files = await readdir(dir);
-  const license = files.find((name) => /^licen[cs]e(?:\.|$)/i.test(name));
-  if (!license) throw new Error(`Missing license: ${pkg}`);
-  await copyFile(
-    join(dir, license),
-    join(out, "licenses", pkg.replace("/", "_") + ".txt"),
-  );
+for (const file of await readdir("public/licenses")) {
+  if (!file.startsWith("."))
+    await copyFile(join("public/licenses", file), join(out, "licenses", file));
 }
 for (const file of [
   "README.md",
@@ -72,35 +66,18 @@ for (const file of [
   "VERIFICATION.md",
   "架构说明.md",
   "OPTIMIZATION-0.3.0.md",
-  "优化实施清单.md",
-  "优化完成说明.md",
-  "验证记录-0.1.0.md",
 ])
   if (localDocs.includes(file))
     await copyFile(join("docs", file), join(out, file));
-for (const report of localDocs)
-  if (/^(全面功能检查与修复报告|界面修复与验证记录)-[\d.]+\.md$/.test(report))
-    await copyFile(join("docs", report), join(out, report));
 await mkdir(join(out, "verification"), { recursive: true });
 for (const file of await readdir("test-results"))
   if (
-    /^(release-stamp\.json|browser-results\.json|ai-browser-results\.json|unit-results\.json|dependency-audit\.json|performance-0\.3\.0\.json|extension-network\.json|bark-local-proof\.json|firefox-lint\.json|firefox-install\.log|safe-self-check\.json|.*\.(?:png|jpe?g))$/.test(
+    /^(release-stamp\.json|browser-results\.json|ai-browser-results\.json|unit-results\.json|extension-network\.json|bark-local-proof\.json|firefox-lint\.json|firefox-install\.log|safe-self-check\.json|.*\.(?:png|jpe?g))$/.test(
       file,
     ) &&
     !file.includes("failure") &&
     !file.startsWith("audit-")
   )
-    await copyFile(join("test-results", file), join(out, "verification", file));
-const evidence = await readdir("test-results");
-for (const file of [
-  "audit-before.json",
-  "audit-insertion-before.json",
-  "audit-marker-before.json",
-  "audit-after.json",
-  "live-x-readings.json",
-  `live-visual-checks-${version}.json`,
-])
-  if (evidence.includes(file))
     await copyFile(join("test-results", file), join(out, "verification", file));
 await writeFile(
   join(out, "INSTALL.txt"),

@@ -22,8 +22,8 @@ const object = (v: unknown): v is Obj =>
   !!v && typeof v === "object" && !Array.isArray(v);
 const finite = (v: unknown): v is number =>
   typeof v === "number" && Number.isFinite(v) && v >= 0;
-const text = (v: unknown, max: number): string =>
-  typeof v === "string" ? v.slice(0, max) : "";
+const validTimestamp = (v: unknown): v is number =>
+  finite(v) && Number.isFinite(new Date(v).getTime());
 function author(v: unknown): Author | null {
   if (
     !object(v) ||
@@ -46,7 +46,7 @@ export function cleanTweet(v: unknown): Tweet | null {
     typeof v.id !== "string" ||
     !/^\d{1,30}$/.test(v.id) ||
     !object(v.counts) ||
-    !finite(v.observedAt)
+    !validTimestamp(v.observedAt)
   )
     return null;
   const a = author(v.author);
@@ -127,7 +127,7 @@ export function cleanTweet(v: unknown): Tweet | null {
     id: v.id,
     author: a,
     text: v.text.slice(0, 100000),
-    createdAt: finite(v.createdAt) ? v.createdAt : null,
+    createdAt: validTimestamp(v.createdAt) ? v.createdAt : null,
     counts,
     photos,
     ...(media.length ? { media } : {}),
@@ -159,7 +159,11 @@ export function cleanCapabilities(v: unknown): Capabilities {
   };
 }
 export function cleanGraph(v: unknown): GraphPage | null {
-  if (!object(v) || !Array.isArray(v.relations) || !finite(v.observedAt))
+  if (
+    !object(v) ||
+    !Array.isArray(v.relations) ||
+    !validTimestamp(v.observedAt)
+  )
     return null;
   const relations: Relation[] = v.relations
     .slice(0, 5000)

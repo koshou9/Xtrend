@@ -79,19 +79,24 @@ export default defineContentScript({
     };
     browser.runtime.onMessage.addListener(checkGrok);
     let healthTimer: ReturnType<typeof setTimeout> | undefined;
+    let lastHealth = "";
     const reportHealth = () => {
       if (healthTimer) return;
       healthTimer = setTimeout(() => {
         healthTimer = undefined;
+        const health = model.health();
+        const serialized = JSON.stringify(health);
+        if (serialized === lastHealth) return;
+        lastHealth = serialized;
         void browser.runtime
-          .sendMessage({ type: "xtrend:health-report", health: model.health() })
+          .sendMessage({ type: "xtrend:health-report", health })
           .catch(() => {});
       }, 1500);
     };
     const stopHealth = model.subscribe(reportHealth);
     reportHealth();
     const unwatch = watchSettings((settings) => model.acceptSettings(settings)),
-      unmount = mountWorkspace(model);
+      workspace = mountWorkspace(model);
     void bridge
       .request({ type: "capabilities" })
       .then((reply) => {
@@ -109,10 +114,13 @@ export default defineContentScript({
           '[role="tab"][aria-selected="true"]',
         )?.textContent;
       model.page(location.href);
-      if (model.account(currentAccount()))
+      if (model.account(currentAccount())) {
+        workspace.rescan();
         void bridge.request({ type: "reset" }).catch(() => {});
+      }
       if (next !== route || nextTab !== tab) {
         model.reset();
+        workspace.rescan();
         void bridge.request({ type: "reset" }).catch(() => {});
         bookmark = null;
         route = next;
@@ -125,7 +133,7 @@ export default defineContentScript({
       clearTimeout(healthTimer);
       stopHealth();
       unwatch();
-      unmount();
+      workspace.unmount();
       bridge.destroy();
       model.destroy();
     });

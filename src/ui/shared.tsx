@@ -97,6 +97,11 @@ export function External({
     </a>
   );
 }
+export function activeFocus(): Element | null {
+  let el: Element | null = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+}
 export function Dialog({
   model,
   title,
@@ -121,24 +126,23 @@ export function Dialog({
   close.current = onRequestClose ?? (() => model.open(null));
   useEntrance(ref);
   useEffect(() => {
-    const previous = document.activeElement;
+    const previous = activeFocus();
     const root = ref.current;
     root?.focus();
-    const onKey = (e: KeyboardEvent) => {
+    const onEscape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
         close.current();
       }
+    };
+    const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Tab") return;
       const targets = [
         ...(root?.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), a[href], input, select, textarea, [tabindex="0"]',
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]',
         ) ?? []),
       ].filter((el) => el.getClientRects().length > 0);
-      const active =
-        root?.getRootNode() instanceof ShadowRoot
-          ? (root.getRootNode() as ShadowRoot).activeElement
-          : document.activeElement;
+      const active = activeFocus();
       const first = targets[0],
         last = targets.at(-1);
       if (!targets.length) {
@@ -153,8 +157,10 @@ export function Dialog({
         first?.focus();
       }
     };
+    document.addEventListener("keydown", onEscape, true);
     root?.addEventListener("keydown", onKey);
     return () => {
+      document.removeEventListener("keydown", onEscape, true);
       root?.removeEventListener("keydown", onKey);
       if (previous instanceof HTMLElement) previous.focus();
     };

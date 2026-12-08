@@ -1,17 +1,27 @@
 from pathlib import Path
 import hashlib
-import zipfile
 import json
+import subprocess
+import zipfile
 
 root = Path(__file__).resolve().parents[1]
 version = json.loads((root / 'package.json').read_text())['version']
 release = root / 'release' / version
+release.mkdir(parents=True, exist_ok=True)
 archive = release / f'Xtrend-{version}-source.zip'
 excluded = {'node_modules', '.wxt', '.output', '.git', '.codegraph', '.firecrawl', '.vitest', 'test-results', 'release', 'dist-preview', '__pycache__', '.code-review-graph', '.DS_Store'}
+tracked = subprocess.check_output(['git', 'ls-files', '-z'], cwd=root)
 with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as output:
-    for path in sorted(root.rglob('*')):
-        relative = path.relative_to(root)
-        if path.is_file() and not any(part in excluded for part in relative.parts) and not (path.name == ".env" or (path.name.startswith(".env.") and path.name != ".env.example") or path.name.endswith(".local")):
+    for entry in sorted(item.decode('utf-8') for item in tracked.split(b'\0') if item):
+        relative = Path(entry)
+        path = root / relative
+        if (
+            not path.is_symlink()
+            and path.is_file()
+            and not any(part in excluded for part in relative.parts)
+            and path.name != 'CHROMEWEBSTORE.md'
+            and not (path.name == '.env' or (path.name.startswith('.env.') and path.name != '.env.example') or path.name.endswith('.local'))
+        ):
             output.write(path, Path('Xtrend') / relative)
 
 lines = []

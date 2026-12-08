@@ -71,6 +71,12 @@ export class Workspace {
   private restored = new Set<string>();
   private observedStreams = new Map<string, StreamSource[]>();
   private dataRevision = 0;
+  private batchDepth = 0;
+  private batchDirty = false;
+  private batchRecalc = false;
+  private batchMonitor = false;
+  private threadCacheRevision = -1;
+  private threadCache = new Map<string, Tweet[]>();
   constructor(
     settings: Settings,
     storage: StoragePort,
@@ -135,9 +141,21 @@ export class Workspace {
   snapshot = () => this.state;
   private emit(patch: Partial<ModelState>) {
     this.state = { ...this.state, ...patch, revision: this.state.revision + 1 };
+    if (this.batchDepth > 0) {
+      this.batchDirty = true;
+      return;
+    }
     this.listeners.forEach((fn) => fn());
   }
   private recalculate() {
+    if (this.batchDepth > 0) {
+      this.batchRecalc = true;
+      return;
+    }
+    if (this.visible.size === 0) {
+      if (this.state.ranked.length > 0) this.emit({ ranked: [] });
+      return;
+    }
     this.emit({
       ranked: rankTweets(
         [...this.visible]
@@ -151,6 +169,31 @@ export class Workspace {
         this.state.settings,
       ),
     });
+  }
+  batch(fn: () => void) {
+    this.batchDepth++;
+    try {
+      fn();
+    } finally {
+      this.batchDepth--;
+      if (this.batchDepth === 0) {
+        const recalc = this.batchRecalc;
+        const monitor = this.batchMonitor;
+        const dirty = this.batchDirty;
+        this.batchRecalc = false;
+        this.batchMonitor = false;
+        this.batchDirty = false;
+        if (recalc) {
+          const before = this.state.revision;
+          this.recalculate();
+          if (dirty && this.state.revision === before)
+            this.listeners.forEach((listener) => listener());
+        } else if (dirty) {
+          this.listeners.forEach((listener) => listener());
+        }
+        if (monitor) this.observeMonitor();
+      }
+    }
   }
   rankingSettings() {
     const rule = this.state.column
@@ -424,6 +467,10 @@ export class Workspace {
     }
   }
   private observeMonitor() {
+    if (this.batchDepth > 0) {
+      this.batchMonitor = true;
+      return;
+    }
     if (!this.actions.monitor) return;
     const config = JSON.stringify(this.state.settings.monitoring);
     if (config !== this.monitorConfig) {
@@ -539,6 +586,10 @@ export class Workspace {
   }
   account(account: string) {
     if (account === this.state.account) return false;
+    if (this.state.account === "anonymous") {
+      this.emit({ account });
+      return false;
+    }
     this.reset();
     this.emit({
       account,
@@ -562,6 +613,7 @@ export class Workspace {
     this.observedStreams.clear();
     this.reported.clear();
     this.reporting.clear();
+    this.threadCache.clear();
     this.dataRevision++;
     this.monitorGeneration++;
     this.emit({
@@ -581,6 +633,15 @@ export class Workspace {
     this.listeners.clear();
   }
   thread(anchorId: string): Tweet[] {
-    return collectAuthorThread(anchorId, this.raw.values());
+    if (this.threadCacheRevision !== this.dataRevision) {
+      this.threadCache.clear();
+      this.threadCacheRevision = this.dataRevision;
+    }
+    let chain = this.threadCache.get(anchorId);
+    if (!chain) {
+      chain = collectAuthorThread(anchorId, this.raw.values());
+      this.threadCache.set(anchorId, chain);
+    }
+    return chain;
   }
 }

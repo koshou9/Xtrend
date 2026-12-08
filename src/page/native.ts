@@ -10,7 +10,9 @@ type Action = Extract<Command, { type: "graph" | "grok" }>;
 
 // X rejects embedded pages; its own top-level tab builds the current signed requests.
 export function installNativePage() {
-  const token = location.hash.match(/^#xtrend-native=([a-f0-9-]{36})$/)?.[1];
+  const token =
+    location.hash.match(/^#xtrend-native=([a-f0-9-]{36})$/)?.[1] ??
+    window.name.match(/^xtrend-native-([a-f0-9-]{36})$/)?.[1];
   if (
     !token ||
     !["https://x.com", "https://pro.x.com"].includes(location.origin)

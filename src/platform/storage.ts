@@ -22,9 +22,12 @@ export async function loadSettings(): Promise<Settings> {
     (await localStoragePort.get("settings:v1")) ?? defaultSettings(),
   );
 }
-async function request<T>(message: unknown): Promise<T> {
+export async function sendMessage<T>(
+  message: unknown,
+  fallback = "saveFailed",
+): Promise<T> {
   const result = await browser.runtime.sendMessage(message);
-  if (!result?.ok) throw new Error(result?.error ?? "saveFailed");
+  if (!result?.ok) throw new Error(result?.error ?? fallback);
   return result.value as T;
 }
 export async function saveSettings(
@@ -35,11 +38,11 @@ export async function saveSettings(
     previous ?? (await loadSettings()),
     validateSettings(value),
   );
-  return request<Settings>({ type: "xtrend:settings-update", patch });
+  return sendMessage<Settings>({ type: "xtrend:settings-update", patch });
 }
 export const remoteGraphCache = {
   get: (account: string, tweetId: string, kind: "repost" | "quote") =>
-    request<GraphPage | null>({
+    sendMessage<GraphPage | null>({
       type: "xtrend:cache-get",
       account,
       tweetId,
@@ -51,14 +54,20 @@ export const remoteGraphCache = {
     kind: "repost" | "quote",
     page: GraphPage,
   ) =>
-    request<void>({ type: "xtrend:cache-put", account, tweetId, kind, page }),
-  clear: () => request<void>({ type: "xtrend:cache-clear" }),
+    sendMessage<void>({
+      type: "xtrend:cache-put",
+      account,
+      tweetId,
+      kind,
+      page,
+    }),
+  clear: () => sendMessage<void>({ type: "xtrend:cache-clear" }),
 };
 export const remoteLibrary: LibraryPort = {
-  list: () => request({ type: "xtrend:saved-list" }),
-  save: (entry) => request({ type: "xtrend:saved-save", entry }),
-  remove: (id) => request({ type: "xtrend:saved-remove", id }),
-  restore: (entries) => request({ type: "xtrend:saved-restore", entries }),
+  list: () => sendMessage({ type: "xtrend:saved-list" }),
+  save: (entry) => sendMessage({ type: "xtrend:saved-save", entry }),
+  remove: (id) => sendMessage({ type: "xtrend:saved-remove", id }),
+  restore: (entries) => sendMessage({ type: "xtrend:saved-restore", entries }),
   watch(changed) {
     const listener: Parameters<
       typeof browser.storage.onChanged.addListener
@@ -70,7 +79,7 @@ export const remoteLibrary: LibraryPort = {
   },
 };
 export function requestDownload(item: { urls: string[]; filename: string }) {
-  return request<void>({ type: "xtrend:media-download", ...item });
+  return sendMessage<void>({ type: "xtrend:media-download", ...item });
 }
 export function watchSettings(fn: (settings: Settings) => void) {
   const listener: Parameters<

@@ -2,11 +2,6 @@ import type { Settings } from "./types";
 import type { StoragePort } from "./cache";
 import { defaultSettings, validateSettings } from "./settings";
 
-export type SettingsPatch = {
-  [K in keyof Settings]?: Settings[K] extends object
-    ? Partial<Settings[K]>
-    : Settings[K];
-};
 const plain = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
 export function difference(

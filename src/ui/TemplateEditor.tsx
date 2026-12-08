@@ -4,6 +4,7 @@ import { defaultAi, validateAiConfig, type AiSettings } from "../core/ai";
 import { DEFAULT_TEMPLATE } from "../core/settings";
 import type { HubServices } from "../platform/monitoring";
 import { aiT, templateName } from "./ai-i18n";
+import { hubT } from "./hub-i18n";
 
 export function TemplateEditor({
   settings,
@@ -58,15 +59,20 @@ export function TemplateEditor({
       setMessage(t("saved"));
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
+      const hub = hubT(settings.language);
       setMessage(
-        [
-          "invalidAiConfig",
-          "permissionDenied",
-          "missingAiKey",
-          "preview",
-        ].includes(code)
-          ? t(code as "invalidAiConfig")
-          : t("failed"),
+        code === "firefoxUpgrade"
+          ? hub("aiFirefoxUpgrade")
+          : code === "permissionPending"
+            ? hub("permissionPending")
+            : [
+                  "invalidAiConfig",
+                  "permissionDenied",
+                  "missingAiKey",
+                  "preview",
+                ].includes(code)
+              ? t(code as "invalidAiConfig")
+              : t("failed"),
       );
       setFailed(true);
     } finally {

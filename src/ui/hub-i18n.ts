@@ -113,6 +113,8 @@ const en = {
     "Permission details are loading. Please try again shortly.",
   firefoxUpgrade:
     "Bark requires Firefox 140 or newer. Local features remain available.",
+  aiFirefoxUpgrade:
+    "External AI endpoints require Firefox 140 or newer. X Grok remains available.",
   barkDisabled: "Enable Bark first.",
   status_off: "Local record only",
   status_sent: "Server accepted",
@@ -129,10 +131,7 @@ const en = {
   operationFailed: "Could not complete the operation.",
   imported: "Rules imported locally.",
   cleared: "Local records cleared.",
-  aiHelp:
-    "Edit the Grok reply template here. Open a post’s reply-assistant button to review its text and generate a draft. Drafts are not saved and are never auto-posted.",
   template: "Reply template",
-  saveTemplate: "Save template",
   aboutTitle: "Local first. Yours to control.",
   aboutBody:
     "Xtrend is open source under MIT. No analytics, advertising or tracking. Filtering, color cards and monitoring run locally. Bark is opt-in and only connects to the server you authorize.",
@@ -248,6 +247,8 @@ const zh: Record<Key, string> = {
   permissionDenied: "未获得授权，Bark 保持关闭。",
   permissionPending: "正在读取授权信息，请稍后重试。",
   firefoxUpgrade: "Bark 需要 Firefox 140 或更高版本，本地功能仍可使用。",
+  aiFirefoxUpgrade:
+    "外部 AI 接口需要 Firefox 140 或更高版本，X Grok 仍可使用。",
   barkDisabled: "请先启用 Bark。",
   status_off: "仅本地记录",
   status_sent: "服务器已接受",
@@ -260,10 +261,7 @@ const zh: Record<Key, string> = {
   operationFailed: "未能完成操作。",
   imported: "规则已导入本机。",
   cleared: "本地记录已清除。",
-  aiHelp:
-    "在这里编辑 Grok 回复模板。打开推文旁的回复助手后，检查正文并生成草稿；草稿不保存，也不会自动发布。",
   template: "回复提示词模板",
-  saveTemplate: "保存模板",
   aboutTitle: "本地优先，由你掌控。",
   aboutBody:
     "Xtrend 源码采用 MIT 开放，无统计上报、广告或追踪。过滤、色卡和监控在本机运行；Bark 仅在你开启并授权后连接指定服务器。",
@@ -388,6 +386,8 @@ const ja: Record<Key, string> = {
   permissionPending: "権限を確認中です。少し待ってください。",
   firefoxUpgrade:
     "BarkはFirefox 140以降が必要です。ローカル機能は利用できます。",
+  aiFirefoxUpgrade:
+    "外部 AI エンドポイントには Firefox 140 以降が必要です。X Grok は利用できます。",
   barkDisabled: "先にBarkを有効にしてください。",
   status_off: "ローカル記録のみ",
   status_sent: "サーバーが受理",
@@ -400,10 +400,7 @@ const ja: Record<Key, string> = {
   operationFailed: "操作を完了できませんでした。",
   imported: "ローカルにルールを読み込みました。",
   cleared: "ローカル記録を消去しました。",
-  aiHelp:
-    "Grok返信テンプレートを編集できます。各ポストのアシスタントで内容を確認し、下書きを作成してください。保存や自動投稿はしません。",
   template: "返信テンプレート",
-  saveTemplate: "テンプレートを保存",
   aboutTitle: "ローカル優先。あなたが管理。",
   aboutBody:
     "XtrendのソースはMITで公開。解析、広告、追跡なし。フィルター、色、監視は端末内で動作します。Barkは許可して有効化したサーバーのみ接続します。",

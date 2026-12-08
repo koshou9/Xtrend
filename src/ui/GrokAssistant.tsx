@@ -21,6 +21,7 @@ export function GrokAssistant({
     ai = state.settings.ai;
   const [text, setText] = useState(tweet.text),
     [prompt, setPrompt] = useState(""),
+    [customPrompt, setCustomPrompt] = useState(false),
     [draft, setDraft] = useState(""),
     [temporary, setTemporary] = useState(ai.temporary),
     [selected, setSelected] = useState(ai.selected),
@@ -29,11 +30,14 @@ export function GrokAssistant({
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const controller = useRef<AbortController | null>(null);
+  const activeTemplatePrompt =
+    ai.templates.find((x) => x.id === selected)?.prompt ??
+    ai.templates[0]!.prompt;
   useEffect(() => {
+    if (customPrompt) return;
     setPrompt(
       commentPrompt(
-        ai.templates.find((x) => x.id === selected)?.prompt ??
-          ai.templates[0]!.prompt,
+        activeTemplatePrompt,
         {
           author: `${tweet.author.name} (@${tweet.author.handle})`,
           text,
@@ -42,7 +46,15 @@ export function GrokAssistant({
         ai.count,
       ),
     );
-  }, [text, ai, selected, state.settings.language]);
+  }, [
+    text,
+    activeTemplatePrompt,
+    ai.count,
+    state.settings.language,
+    tweet.author.name,
+    tweet.author.handle,
+    customPrompt,
+  ]);
   useEffect(() => () => controller.current?.abort(), []);
   const generate = async () => {
     if (busy) return;
@@ -94,7 +106,10 @@ export function GrokAssistant({
           <textarea
             value={text}
             rows={3}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setCustomPrompt(false);
+              setText(e.target.value);
+            }}
             maxLength={15000}
           />
         </label>
@@ -104,7 +119,10 @@ export function GrokAssistant({
             value={selected}
             aria-label={a("templates")}
             disabled={busy}
-            onChange={(e) => setSelected(e.target.value)}
+            onChange={(e) => {
+              setCustomPrompt(false);
+              setSelected(e.target.value);
+            }}
           >
             {ai.templates.map((item) => (
               <option key={item.id} value={item.id}>
@@ -118,7 +136,10 @@ export function GrokAssistant({
           <textarea
             value={prompt}
             rows={5}
-            onChange={(e) => setPrompt(e.target.value)}
+            onChange={(e) => {
+              setCustomPrompt(true);
+              setPrompt(e.target.value);
+            }}
             maxLength={20000}
           />
         </label>

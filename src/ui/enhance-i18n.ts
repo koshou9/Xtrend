@@ -44,7 +44,6 @@ const en = {
   restoreAll: "Show all hidden posts for this page",
   filterExplanation:
     "Popular-only hides posts below the view threshold. Reply rules hide matching comments. Monitoring only records matches; it does not hide posts.",
-  freshness: "Data freshness",
   average: "Publication average",
   measured: "Measured growth",
   interval: "Observation interval",
@@ -87,9 +86,6 @@ const en = {
     "One per line: account or keyword | value | minimum views | minimum views/hour. A matching individual rule overrides the common thresholds for that target.",
   invalidTargets:
     "Check the four columns of each target rule and use non-negative numbers.",
-  status_queued: "Waiting to merge",
-  status_quiet: "Held during quiet hours",
-  status_backoff: "Waiting after a failed send",
   monitorFailed: "Monitoring could not save a match. Run the local self-check.",
   error: "Recent issue",
   autoSaved:
@@ -137,7 +133,6 @@ const zh: Record<Key, string> = {
   restoreAll: "本页临时显示全部",
   filterExplanation:
     "仅看热帖隐藏低浏览量内容；评论规则隐藏命中条件的回复；监控只记录命中，不隐藏推文。",
-  freshness: "数据新鲜度",
   average: "发布以来平均",
   measured: "实测增长",
   interval: "观察区间",
@@ -177,9 +172,6 @@ const zh: Record<Key, string> = {
   targetHelp:
     "每行：account 或 keyword | 账号或关键词 | 最低浏览量 | 最低浏览/小时。命中单独规则时，使用该目标的门槛覆盖共同门槛。",
   invalidTargets: "请核对每行四项，并填写非负数。",
-  status_queued: "等待合并通知",
-  status_quiet: "安静时段暂存",
-  status_backoff: "发送失败后等待",
   monitorFailed: "监控未能保存命中，请运行本机自检。",
   error: "最近问题",
   autoSaved: "自动开关立即保存；有保存按钮的表单需要点击按钮。",
@@ -228,7 +220,6 @@ const ja: Record<Key, string> = {
   restoreAll: "このページですべて表示",
   filterExplanation:
     "人気のみは低表示数を隠し、返信ルールは一致する返信を隠します。監視は記録だけで、ポストを隠しません。",
-  freshness: "データの鮮度",
   average: "投稿以降の平均",
   measured: "実測の増加",
   interval: "観測区間",
@@ -269,9 +260,6 @@ const ja: Record<Key, string> = {
   targetHelp:
     "1行ごと：account または keyword | 値 | 最低表示回数 | 最低表示/時間。対象別ルールは共通しきい値より優先します。",
   invalidTargets: "各行の4項目と0以上の数値を確認してください。",
-  status_queued: "まとめて送信待ち",
-  status_quiet: "時間帯終了待ち",
-  status_backoff: "失敗後の待機中",
   monitorFailed:
     "監視結果を保存できませんでした。端末内チェックを実行してください。",
   error: "最近の問題",

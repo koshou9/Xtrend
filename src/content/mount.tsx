@@ -3,23 +3,22 @@ import { researchT } from "../ui/research-i18n";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { Network, Sparkles, Copy, TrendingUp } from "lucide-react";
-import { browser } from "wxt/browser";
 import { App } from "../ui/App";
 import { Badge } from "../ui/Rankings";
 import { translator } from "../ui/i18n";
 import type { Workspace } from "./model";
 import { ARTICLE, readArticle, tweetId, copyText } from "./dom";
-import { compact, averageSpeed, tier } from "../core/metrics";
+import { averageSpeed, tier } from "../core/metrics";
 import { tweetMedia } from "../core/images";
 import { toMarkdown } from "../core/markdown";
-import { applySheet, sheet } from "../ui/sheet";
+import { applySheet } from "../ui/sheet";
 import { useWorkspaceSlice } from "../ui/shared";
 import { lowViewTweet, rankingApplies } from "../core/ranking";
 import { detailTweetId, filterReason } from "../core/filtering";
 import { usePalette } from "../ui/palette";
 import { enhanceT } from "../ui/enhance-i18n";
+import type { Tweet } from "../core/types";
 
-export { sheet };
 function shadowHost(id?: string) {
   const host = document.createElement("div");
   if (id) host.id = id;
@@ -240,12 +239,13 @@ export function mountWorkspace(model: Workspace) {
         const target =
           cell && cell.querySelectorAll(ARTICLE).length === 1 ? cell : article;
         next.add(target);
-        if (!filtered.has(target))
-          target.setAttribute("data-xtrend-filtered", "true");
       }
     }
     for (const target of filtered)
       if (!next.has(target)) target.removeAttribute("data-xtrend-filtered");
+    for (const target of next)
+      if (!filtered.has(target))
+        target.setAttribute("data-xtrend-filtered", "true");
     filtered.clear();
     next.forEach((target) => filtered.add(target));
     model.filtered(hidden);
@@ -276,6 +276,64 @@ export function mountWorkspace(model: Workspace) {
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );
   };
+  const pendingMounts = new Map<Element, { anchor: Element; id: string }>();
+  let pendingShareMenu: { menu: Element; id: string } | null = null;
+  let rafId: number | undefined;
+  let disposed = false;
+  const flushDomWrites = () => {
+    rafId = undefined;
+    if (disposed) return;
+    for (const [article, info] of pendingMounts) {
+      pendingMounts.delete(article);
+      if (
+        mounted.has(article) ||
+        !article.isConnected ||
+        !info.anchor.isConnected
+      )
+        continue;
+      const inline = shadowHost();
+      inline.host.style.cssText =
+        "display:inline-flex;position:relative;flex-shrink:0;vertical-align:middle;";
+      info.anchor.append(inline.host);
+      const inlineRoot = createRoot(inline.container);
+      inlineRoot.render(<Inline model={model} id={info.id} />);
+      mounted.set(article, { ...inline, root: inlineRoot, id: info.id });
+      intersection.observe(article);
+    }
+    const shareTarget = pendingShareMenu;
+    pendingShareMenu = null;
+    if (
+      shareTarget &&
+      shareTarget.menu.isConnected &&
+      !shareRoots.has(shareTarget.menu)
+    ) {
+      const id = shareTarget.id,
+        item = shadowHost();
+      shareTarget.menu.append(item.host);
+      const menuRoot = createRoot(item.container),
+        state = model.snapshot();
+      menuRoot.render(
+        <div
+          className="xt-inline"
+          data-theme={state.settings.theme}
+          style={{ display: "block", margin: 0 }}
+        >
+          <button
+            className="xt-share-copy"
+            role="menuitem"
+            onClick={(e) => {
+              e.stopPropagation();
+              void copy(id);
+            }}
+          >
+            <Copy size={17} />
+            {translator(state.settings.language)("markdown")}
+          </button>
+        </div>,
+      );
+      shareRoots.set(shareTarget.menu, { ...item, root: menuRoot });
+    }
+  };
   const scan = () => {
     const targets = candidates;
     candidates = new Set();
@@ -296,67 +354,55 @@ export function mountWorkspace(model: Workspace) {
         value.host.remove();
         shareRoots.delete(menu);
       }
+    const updates: {
+      tweet: Tweet;
+      column: string | null;
+      isVisible: boolean;
+      article: Element;
+      anchor: Element | null;
+    }[] = [];
     for (const article of targets ?? document.querySelectorAll(ARTICLE)) {
       if (!article.isConnected) continue;
       const tweet = readArticle(article);
       if (!tweet) continue;
-      model.upsert(tweet, false);
-      model.place(tweet.id, articleColumn(article));
+      const column = articleColumn(article);
       const box = article.getBoundingClientRect();
-      if (
+      const isVisible =
         box.bottom > 0 &&
         box.top < innerHeight &&
         box.right > 0 &&
-        box.left < innerWidth
-      )
-        model.seen(tweet.id);
-      if (!mounted.has(article)) {
-        const anchor = article.querySelector("time")?.closest("a")
-          ?.parentElement?.parentElement;
-        if (!anchor) continue;
-        const inline = shadowHost();
-        inline.host.style.cssText =
-          "display:inline-flex;position:relative;flex-shrink:0;vertical-align:middle;";
-        anchor.append(inline.host);
-        const inlineRoot = createRoot(inline.container);
-        inlineRoot.render(<Inline model={model} id={tweet.id} />);
-        mounted.set(article, { ...inline, root: inlineRoot, id: tweet.id });
-        intersection.observe(article);
-      }
+        box.left < innerWidth;
+      const anchor = !mounted.has(article)
+        ? (article.querySelector("time")?.closest("a")?.parentElement
+            ?.parentElement ?? null)
+        : null;
+      updates.push({ tweet, column, isVisible, article, anchor });
     }
-    if (pendingShare && Date.now() - pendingShare.at < 6000) {
-      const menu = document.querySelector('[role="menu"]');
-      if (menu && !shareRoots.has(menu)) {
-        const id = pendingShare.id,
-          item = shadowHost();
-        menu.append(item.host);
-        const menuRoot = createRoot(item.container),
-          state = model.snapshot();
-        menuRoot.render(
-          <div
-            className="xt-inline"
-            data-theme={state.settings.theme}
-            style={{ display: "block", margin: 0 }}
-          >
-            <button
-              className="xt-share-copy"
-              role="menuitem"
-              onClick={(e) => {
-                e.stopPropagation();
-                void copy(id);
-              }}
-            >
-              <Copy size={17} />
-              {translator(state.settings.language)("markdown")}
-            </button>
-          </div>,
-        );
-        shareRoots.set(menu, { ...item, root: menuRoot });
-      }
-    }
+    const shareMenu =
+      pendingShare && Date.now() - pendingShare.at < 6000
+        ? document.querySelector('[role="menu"]')
+        : null;
     for (const key of columns.keys()) if (!key.isConnected) columns.delete(key);
-    model.columns([...columns.values()]);
+    model.batch(() => {
+      for (const item of updates) {
+        model.upsert(item.tweet, false);
+        model.place(item.tweet.id, item.column);
+        if (item.isVisible) model.seen(item.tweet.id);
+      }
+      model.columns([...columns.values()]);
+    });
     applyFilters(true);
+    for (const item of updates) {
+      if (item.anchor && !mounted.has(item.article))
+        pendingMounts.set(item.article, {
+          anchor: item.anchor,
+          id: item.tweet.id,
+        });
+    }
+    if (shareMenu && pendingShare && !shareRoots.has(shareMenu))
+      pendingShareMenu = { menu: shareMenu, id: pendingShare.id };
+    if ((pendingMounts.size || pendingShareMenu) && rafId === undefined)
+      rafId = requestAnimationFrame(flushDomWrites);
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const observer = new MutationObserver((records) => {
@@ -429,31 +475,37 @@ export function mountWorkspace(model: Workspace) {
     }
   };
   document.addEventListener("click", onClick, true);
-  const runtime = (message: unknown) => {
-    if ((message as any)?.type === "xtrend:settings")
-      model.open({ type: "settings" });
-  };
-  browser.runtime.onMessage.addListener(runtime);
   scan();
-  return () => {
-    observer.disconnect();
-    intersection.disconnect();
-    clearTimeout(timer);
-    document.removeEventListener("click", onClick, true);
-    unwatchFilters();
-    for (const target of filtered)
-      target.removeAttribute("data-xtrend-filtered");
-    filterStyle.remove();
-    browser.runtime.onMessage.removeListener(runtime);
-    for (const value of mounted.values()) {
-      value.root.unmount();
-      value.host.remove();
-    }
-    for (const value of shareRoots.values()) {
-      value.root.unmount();
-      value.host.remove();
-    }
-    root.unmount();
-    workspace.host.remove();
+  return {
+    rescan() {
+      clearTimeout(timer);
+      timer = undefined;
+      candidates = null;
+      scan();
+    },
+    unmount() {
+      disposed = true;
+      if (rafId !== undefined) cancelAnimationFrame(rafId);
+      pendingMounts.clear();
+      pendingShareMenu = null;
+      observer.disconnect();
+      intersection.disconnect();
+      clearTimeout(timer);
+      document.removeEventListener("click", onClick, true);
+      unwatchFilters();
+      for (const target of filtered)
+        target.removeAttribute("data-xtrend-filtered");
+      filterStyle.remove();
+      for (const value of mounted.values()) {
+        value.root.unmount();
+        value.host.remove();
+      }
+      for (const value of shareRoots.values()) {
+        value.root.unmount();
+        value.host.remove();
+      }
+      root.unmount();
+      workspace.host.remove();
+    },
   };
 }

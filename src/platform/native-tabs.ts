@@ -148,6 +148,7 @@ export async function nativeTabMessage(
       throw new Error("cancelled");
     }
   }
+  const previousRequestId = job.requestId;
   job.requestId = value.id;
   await browser.storage.session.set({ [PREFIX + job.token]: job });
   try {
@@ -166,6 +167,13 @@ export async function nativeTabMessage(
       { type: "xtrend:native-run", token: job.token, id: value.id, command },
       { frameId: 0 },
     );
+    if (result?.error === "busy") {
+      if (!destination) {
+        job.requestId = previousRequestId;
+        await browser.storage.session.set({ [PREFIX + job.token]: job });
+      }
+      throw new Error("busy");
+    }
     if (result?.error) throw new Error(String(result.error));
     const reply = cleanReply(result?.reply);
     if (
@@ -177,7 +185,7 @@ export async function nativeTabMessage(
       await close(job);
     return reply satisfies Reply;
   } catch (error) {
-    await close(job);
+    if (!(error instanceof Error && error.message === "busy")) await close(job);
     throw error;
   }
 }

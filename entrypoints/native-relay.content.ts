@@ -8,7 +8,6 @@ export default defineContentScript({
     const token =
       location.hash.match(/^#xtrend-native=([a-f0-9-]{36})$/)?.[1] ??
       window.name.match(/^xtrend-native-([a-f0-9-]{36})$/)?.[1];
-    const pending = new Set<string>();
     if (token) {
       let ready = false;
       const callbacks = new Map<string, (value: unknown) => void>();
@@ -32,10 +31,13 @@ export default defineContentScript({
         if (
           sender.id !== browser.runtime.id ||
           message?.type !== "xtrend:native-run" ||
-          message.token !== token ||
-          callbacks.size
+          message.token !== token
         )
           return;
+        if (callbacks.size > 0) {
+          sendResponse({ error: "busy" });
+          return;
+        }
         callbacks.set(message.id, sendResponse);
         window.postMessage(
           {
@@ -48,7 +50,12 @@ export default defineContentScript({
         );
         return true;
       });
+      let ticks = 0;
       const timer = setInterval(() => {
+        if (++ticks > 160) {
+          clearInterval(timer);
+          return;
+        }
         if (!ready)
           window.postMessage(
             { channel: CHANNEL, event: "probe" },

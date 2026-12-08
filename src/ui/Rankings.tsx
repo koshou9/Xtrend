@@ -1,7 +1,15 @@
 import { ReadingSearch } from "./ResearchTools";
 import { searchPosts, type ReadingQuery } from "../core/research";
 import { researchT } from "./research-i18n";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import {
   ArrowLeft,
@@ -27,6 +35,42 @@ import { translator } from "./i18n";
 import { Mark, TierIcon, useWorkspace, useWorkspaceSlice } from "./shared";
 import { enhanceT } from "./enhance-i18n";
 import { BadgeTooltip } from "./BadgeTooltip";
+
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+function formatDate(
+  timestamp: number,
+  language: string,
+  kind: "datetime" | "time" | "time24",
+): string {
+  const key = `${language}:${kind}`;
+  let fmt = dateFormats.get(key);
+  if (!fmt) {
+    fmt =
+      kind === "datetime"
+        ? new Intl.DateTimeFormat(language, {
+            year: "numeric",
+            month: "numeric",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+            second: "2-digit",
+          })
+        : kind === "time"
+          ? new Intl.DateTimeFormat(language, {
+              hour: "numeric",
+              minute: "2-digit",
+              second: "2-digit",
+            })
+          : new Intl.DateTimeFormat(language, {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+              hour12: false,
+            });
+    dateFormats.set(key, fmt);
+  }
+  return fmt.format(timestamp);
+}
 
 export function Badge({
   model,
@@ -135,19 +179,14 @@ export function Badge({
             )}
           <small>
             {t("updated")}{" "}
-            {new Date(viewReadingAt(tweet)).toLocaleTimeString(
-              settings.language,
-            )}
+            {formatDate(viewReadingAt(tweet), settings.language, "time")}
           </small>
           <p>{t("averageHelp")}</p>
           {tweet.growth !== null && info.interval && (
             <p>
               {t("measured")}: {compact(tweet.growth)} / h ·{" "}
-              {new Date(info.interval.from).toLocaleTimeString(
-                settings.language,
-              )}{" "}
-              –{" "}
-              {new Date(info.interval.to).toLocaleTimeString(settings.language)}
+              {formatDate(info.interval.from, settings.language, "time")} –{" "}
+              {formatDate(info.interval.to, settings.language, "time")}
             </p>
           )}
           {staleReading(tweet) && <p>{extra("stale")}</p>}
@@ -250,32 +289,69 @@ export function Rankings({
       clearTimeout(leaveTimer.current);
     };
   }, [dock, peek]);
+  const clampPanelX = (x: number, width: number, viewportWidth: number) =>
+    Math.max(8, Math.min(x, Math.max(8, viewportWidth - width - 8)));
+  const clampPanelY = (y: number, height: number, viewportHeight: number) =>
+    Math.max(8, Math.min(y, Math.max(8, viewportHeight - height - 8)));
+  const [viewport, setViewport] = useState(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+  const [panelSize, setPanelSize] = useState({ width: 0, height: 0 });
+  const visible =
+    rankingApplies(state.settings, state.scope) && !(collapsed && !dock);
+  useLayoutEffect(() => {
+    const el = visible ? ref.current : null;
+    if (!el) return;
+    const measure = () => {
+      const width = el.offsetWidth,
+        height = el.offsetHeight;
+      setPanelSize((prev) =>
+        prev.width === width && prev.height === height
+          ? prev
+          : { width, height },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visible]);
   useEffect(() => {
-    const resize = () =>
-      setPosition((p) => ({
-        x: Math.max(
-          8,
-          Math.min(
-            p?.x ?? ref.current?.getBoundingClientRect().left ?? 8,
-            window.innerWidth - Math.min(398, window.innerWidth - 16) - 8,
-          ),
-        ),
-        y: Math.max(8, Math.min(p?.y ?? 102, window.innerHeight - 56)),
-      }));
+    const resize = () => {
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+      const width =
+          ref.current?.offsetWidth ||
+          Math.min(398, Math.max(0, window.innerWidth - 16)),
+        height = ref.current?.offsetHeight || 56;
+      setPosition((p) =>
+        p
+          ? {
+              x: clampPanelX(p.x, width, window.innerWidth),
+              y: clampPanelY(p.y, height, window.innerHeight),
+            }
+          : p,
+      );
+    };
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);
-  const panelWidth = Math.min(398, window.innerWidth - 16);
+  const panelWidth =
+    panelSize.width || Math.min(398, Math.max(0, viewport.width - 16));
+  const panelHeight = panelSize.height || 56;
+  const maxPanelX = Math.max(8, viewport.width - panelWidth - 8);
   const panelX =
     dock && !dragActive
       ? dock === "left"
         ? 8
-        : window.innerWidth - panelWidth - 8
-      : (position?.x ?? Math.max(8, window.innerWidth - panelWidth - 26));
-  const panelY = Math.max(
-    8,
-    Math.min(position?.y ?? 102, window.innerHeight - 56),
-  );
+        : maxPanelX
+      : clampPanelX(
+          position?.x ?? Math.max(8, viewport.width - panelWidth - 26),
+          panelWidth,
+          viewport.width,
+        );
+  const panelY = clampPanelY(position?.y ?? 102, panelHeight, viewport.height);
+  const collapsedY = clampPanelY(position?.y ?? 102, 56, viewport.height);
   const tucked = !!dock && !peek;
   const startDrag = (e: ReactPointerEvent<HTMLElement>, fromTab = false) => {
     if (
@@ -307,14 +383,8 @@ export function Rankings({
     )
       return;
     const next = {
-      x: Math.max(
-        8,
-        Math.min(d.left + e.clientX - d.x, window.innerWidth - panelWidth - 8),
-      ),
-      y: Math.max(
-        8,
-        Math.min(d.top + e.clientY - d.y, window.innerHeight - 56),
-      ),
+      x: clampPanelX(d.left + e.clientX - d.x, panelWidth, viewport.width),
+      y: clampPanelY(d.top + e.clientY - d.y, panelHeight, viewport.height),
     };
     d.last = next;
     suppressClick.current = true;
@@ -349,17 +419,18 @@ export function Rankings({
       setCollapsed(false);
     }
   };
+  const rows = useMemo(
+    () =>
+      selectRankings(searchPosts(state.ranked, query), model.rankingSettings()),
+    [state.ranked, query, state.settings, state.column, model],
+  );
   if (!rankingApplies(state.settings, state.scope)) return null;
   const reorder = (from: Column, to: Column) => {
     const columns = state.settings.columns.filter((c) => c !== from);
     columns.splice(state.settings.columns.indexOf(to), 0, from);
     void model.update({ columns }).catch(() => model.notify(t("saveFailed")));
   };
-  const fields = state.settings.rankingFields,
-    rows = selectRankings(
-      searchPosts(state.ranked, query),
-      model.rankingSettings(),
-    );
+  const fields = state.settings.rankingFields;
   const columns = state.settings.columns.filter((c) =>
     c === "post"
       ? fields.rank || fields.tier || fields.username || fields.preview
@@ -392,7 +463,13 @@ export function Rankings({
       <button
         className="xt-collapsed"
         style={
-          position ? { left: position.x, top: position.y, right: "auto" } : {}
+          position
+            ? {
+                left: clampPanelX(position.x, panelWidth, viewport.width),
+                top: collapsedY,
+                right: "auto",
+              }
+            : { top: collapsedY }
         }
         onClick={() => setCollapsed(false)}
         aria-label={t("expand")}
@@ -408,7 +485,10 @@ export function Rankings({
         <button
           className={`xt-edge-tab ${dock} ${peek ? "is-peeking" : ""}`}
           style={{
-            top: Math.max(8, Math.min(panelY, window.innerHeight - 90)),
+            top: Math.max(
+              8,
+              Math.min(panelY, Math.max(8, window.innerHeight - 90)),
+            ),
           }}
           onPointerEnter={(e) => {
             if (e.pointerType === "mouse" && !dragging.current)
@@ -677,10 +757,10 @@ export function Rankings({
                           ? t("averageHelp")
                           : t("measuredHelp"),
                         `${t("views")}: ${tweet.counts.views ?? "—"}`,
-                        `${t("updated")}: ${new Date(viewReadingAt(tweet)).toLocaleString(state.settings.language)}`,
+                        `${t("updated")}: ${formatDate(viewReadingAt(tweet), state.settings.language, "datetime")}`,
                         tweet.createdAt === null
                           ? ""
-                          : `${t("published")}: ${new Date(tweet.createdAt).toLocaleString(state.settings.language)}`,
+                          : `${t("published")}: ${formatDate(tweet.createdAt, state.settings.language, "datetime")}`,
                         tweet.growth === null
                           ? ""
                           : (() => {
@@ -688,7 +768,7 @@ export function Rankings({
                                 tweet.id,
                               ).interval;
                               return interval
-                                ? `${extra("interval")}: ${new Date(interval.from).toLocaleTimeString(state.settings.language)} – ${new Date(interval.to).toLocaleTimeString(state.settings.language)}`
+                                ? `${extra("interval")}: ${formatDate(interval.from, state.settings.language, "time")} – ${formatDate(interval.to, state.settings.language, "time")}`
                                 : "";
                             })(),
                         staleReading(tweet) ? extra("stale") : "",
@@ -702,9 +782,10 @@ export function Rankings({
                           ? t("staleValue")
                           : tweet.growth === null && tweet.average === null
                             ? t("unknownSpeed")
-                            : new Date(viewReadingAt(tweet)).toLocaleTimeString(
+                            : formatDate(
+                                viewReadingAt(tweet),
                                 state.settings.language,
-                                { hour12: false },
+                                "time24",
                               )}
                       </small>
                     </span>

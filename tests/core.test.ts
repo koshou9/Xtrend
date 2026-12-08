@@ -6,11 +6,8 @@ import {
   tier,
   rankTweets,
 } from "../src/core/metrics";
-import {
-  defaultSettings,
-  fillTemplate,
-  validateSettings,
-} from "../src/core/settings";
+import { defaultSettings, validateSettings } from "../src/core/settings";
+import { aiEndpoint } from "../src/core/ai";
 import {
   extractGraph,
   extractTweets,
@@ -19,7 +16,7 @@ import {
 } from "../src/core/normalize";
 import { toMarkdown } from "../src/core/markdown";
 import { GraphCache, mergeRelations } from "../src/core/cache";
-import { cleanReply, cleanSnapshot } from "../src/core/wire";
+import { cleanReply, cleanSnapshot, cleanTweet } from "../src/core/wire";
 import { highResolutionCandidates, zoomAt } from "../src/core/images";
 import { dictionaries } from "../src/ui/i18n";
 import { rawTweet, NOW, fixtureRelations, fixtureTweets } from "./fixtures";
@@ -204,14 +201,18 @@ describe("local settings, Markdown and image math", () => {
     expect(result.columns).toEqual(["post", "views", "speed"]);
     expect(result.theme).toBe("auto");
   });
-  it("substitutes templates without interpreting selected post text", () =>
-    expect(
-      fillTemplate("{{author}}: {{text}} / {{language}}", {
-        author: "A",
-        text: "{{language}}",
-        language: "Japanese",
-      }),
-    ).toBe("A: {{language}} / Japanese"));
+  it("normalizes trailing slashes on AI endpoints without double slashes", () => {
+    expect(aiEndpoint("https://api.openai.com/v1//").href).toBe(
+      "https://api.openai.com/v1/chat/completions",
+    );
+  });
+  it("handles out-of-range timestamps safely in cleanTweet and toMarkdown", () => {
+    const base = tweet();
+    expect(cleanTweet({ ...base, createdAt: 9e15 })?.createdAt).toBeNull();
+    expect(cleanTweet({ ...base, observedAt: 9e15 })).toBeNull();
+    const md = toMarkdown({ ...base, createdAt: 9e15 }, "en");
+    expect(md).toContain("Date unavailable");
+  });
   it("preserves UTC time, paragraphs, escaped text and missing-text notices", () => {
     const md = toMarkdown({
       ...tweet(),
@@ -345,5 +346,42 @@ describe("account-separated bounded cache and untrusted page messages", () => {
         JSON.stringify(await storage.get("graph-cache:v1")),
       ).byteLength,
     ).toBeLessThanOrEqual(5 * 1024 * 1024);
+  });
+  it("keeps the newest entry beyond 1000 items and skips storage.set on a miss", async () => {
+    let now = NOW;
+    let setCalls = 0;
+    const base = memory();
+    const storage = {
+      ...base,
+      async set(key: string, value: unknown) {
+        setCalls++;
+        return base.set(key, value);
+      },
+    };
+    const cache = new GraphCache(storage, () => now);
+    expect(await cache.get("a", "missing", "repost")).toBeNull();
+    expect(setCalls).toBe(0);
+
+    await base.set(
+      "graph-cache:v1",
+      Array.from({ length: 1000 }, (_, i) => ({
+        account: "a",
+        tweetId: String(i + 1),
+        kind: "repost",
+        touchedAt: NOW + i + 1,
+        page: { relations: [], cursor: null, observedAt: NOW },
+      })),
+    );
+    now = NOW + 1001;
+    await cache.put("a", "1001", "repost", {
+      relations: [],
+      cursor: null,
+      observedAt: NOW,
+    });
+    setCalls = 0;
+    expect(await cache.get("a", "missing", "repost")).toBeNull();
+    expect(setCalls).toBe(0);
+    expect(await cache.get("a", "1001", "repost")).not.toBeNull();
+    expect(await cache.get("a", "1", "repost")).toBeNull();
   });
 });

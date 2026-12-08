@@ -54,7 +54,12 @@ function Popup() {
         pending.current--;
       });
   };
-  if (!settings) return <div className="xt-app xt-popup-loading">Xtrend</div>;
+  if (!settings)
+    return (
+      <div className="xt-app xt-popup-loading" data-theme="auto">
+        Xtrend
+      </div>
+    );
   return (
     <>
       {error && <p role="alert">Local settings could not be read.</p>}

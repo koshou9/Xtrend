@@ -251,12 +251,20 @@ body {
   justify-content: center;
   background: #eae5db;
   padding: 30px;
+  overflow-x: hidden;
 }
-.preview-popup > .xt-settings {
+.preview-popup > div {
+  width: 360px;
+  max-width: 100%;
+  min-width: 0;
+}
+.preview-popup > .xt-extension-hub,
+.preview-popup > div > .xt-extension-hub {
+  width: 100%;
+  max-width: 100%;
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
-  border-radius: 16px;
-  overflow: hidden;
+  border-radius: 0;
 }
 .xt-ranked-row:hover {
   background: var(--accent-2);
@@ -324,10 +332,9 @@ body {
   .preview-popup {
     padding: 0;
   }
-  .preview-popup > .xt-settings {
-    border: 0;
+}
+@media (max-width: 440px) {
+  .preview-popup > .xt-extension-hub {
     border-radius: 0;
-    box-shadow: none;
-    width: min(388px, 100vw);
   }
 }

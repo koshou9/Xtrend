@@ -17,6 +17,18 @@ const TTL = 7 * 24 * 60 * 60_000;
 export const GRAPH_BUDGET = 5 * 1024 * 1024;
 const bytes = (value: unknown) =>
   new TextEncoder().encode(JSON.stringify(value)).byteLength;
+function trimToBudget(entries: CacheEntry[]): CacheEntry[] {
+  const sizes = entries.map(bytes);
+  let total = 2;
+  let keepFrom = entries.length;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const added = sizes[i]! + (keepFrom < entries.length ? 1 : 0);
+    if (total + added > GRAPH_BUDGET) break;
+    total += added;
+    keepFrom = i;
+  }
+  return keepFrom === 0 ? entries : entries.slice(keepFrom);
+}
 export function relationKey(r: Relation): string {
   return r.kind === "repost" ? `r:${r.author.id}` : `q:${r.tweet.id}`;
 }
@@ -42,45 +54,51 @@ export class GraphCache {
     );
     return result;
   }
-  private async entries(): Promise<CacheEntry[]> {
+  private async entries(): Promise<{ entries: CacheEntry[]; pruned: boolean }> {
     const data = await this.storage.get(KEY);
-    return Array.isArray(data)
-      ? data.slice(0, 1000).flatMap((v) => {
-          if (
-            !v ||
-            typeof v.account !== "string" ||
-            !/^\d+$/.test(v.tweetId) ||
-            !["repost", "quote"].includes(v.kind) ||
-            !Number.isFinite(v.touchedAt)
-          )
-            return [];
-          const page = cleanGraph(v.page);
-          return page &&
-            this.now() - page.observedAt < TTL &&
-            page.observedAt <= this.now()
-            ? [
-                {
-                  account: v.account,
-                  tweetId: v.tweetId,
-                  kind: v.kind,
-                  touchedAt: v.touchedAt,
-                  page,
-                },
-              ]
-            : [];
-        })
-      : [];
+    if (!Array.isArray(data))
+      return { entries: [], pruned: data !== undefined };
+    const now = this.now();
+    let entries = data.flatMap((v) => {
+      if (
+        !v ||
+        typeof v.account !== "string" ||
+        !/^\d+$/.test(v.tweetId) ||
+        !["repost", "quote"].includes(v.kind) ||
+        !Number.isFinite(v.touchedAt)
+      )
+        return [];
+      const page = cleanGraph(v.page);
+      return page && now - page.observedAt < TTL && page.observedAt <= now
+        ? [
+            {
+              account: v.account,
+              tweetId: v.tweetId,
+              kind: v.kind,
+              touchedAt: v.touchedAt,
+              page,
+            },
+          ]
+        : [];
+    });
+    let pruned = entries.length !== data.length;
+    entries.sort((a, b) => a.touchedAt - b.touchedAt);
+    if (entries.length > 1000) {
+      entries = entries.slice(-1000);
+      pruned = true;
+    }
+    return { entries, pruned };
   }
   get(account: string, tweetId: string, kind: "repost" | "quote") {
     return this.transact(async () => {
       if (!account || account === "anonymous") return null;
-      const entries = await this.entries(),
+      const { entries, pruned } = await this.entries(),
         entry = entries.find(
           (e) =>
             e.account === account && e.tweetId === tweetId && e.kind === kind,
         );
       if (entry) entry.touchedAt = this.now();
-      await this.storage.set(KEY, entries);
+      if (entry || pruned) await this.storage.set(KEY, entries);
       return entry?.page ?? null;
     });
   }
@@ -92,13 +110,14 @@ export class GraphCache {
   ) {
     return this.transact(async () => {
       if (!account || account === "anonymous") return;
-      let entries = (await this.entries()).filter(
+      let entries = (await this.entries()).entries.filter(
         (e) =>
           !(e.account === account && e.tweetId === tweetId && e.kind === kind),
       );
       entries.push({ account, tweetId, kind, page, touchedAt: this.now() });
       entries.sort((a, b) => a.touchedAt - b.touchedAt);
-      while (entries.length && bytes(entries) > GRAPH_BUDGET) entries.shift();
+      if (entries.length > 1000) entries = entries.slice(-1000);
+      entries = trimToBudget(entries);
       await this.storage.set(KEY, entries);
     });
   }
@@ -107,9 +126,10 @@ export class GraphCache {
   }
   prune() {
     return this.transact(async () => {
-      const entries = await this.entries();
+      let entries = (await this.entries()).entries;
       entries.sort((a, b) => a.touchedAt - b.touchedAt);
-      while (entries.length && bytes(entries) > GRAPH_BUDGET) entries.shift();
+      if (entries.length > 1000) entries = entries.slice(-1000);
+      entries = trimToBudget(entries);
       if (
         JSON.stringify(await this.storage.get(KEY)) !== JSON.stringify(entries)
       )

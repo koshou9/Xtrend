@@ -15,12 +15,15 @@ const SEGMENT_CONCURRENCY = 4;
 const MANIFEST_TIMEOUT_MS = 20_000;
 const SEGMENT_TIMEOUT_MS = 45_000;
 
-function requestSignal(
-  userSignal: AbortSignal | undefined,
-  timeoutMs: number,
-): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return userSignal ? AbortSignal.any([userSignal, timeout]) : timeout;
+function forwardAbort(
+  source: AbortSignal | undefined,
+  target: AbortController,
+): () => void {
+  if (!source) return () => {};
+  const onAbort = () => target.abort(source.reason);
+  if (source.aborted) onAbort();
+  else source.addEventListener("abort", onAbort, { once: true });
+  return () => source.removeEventListener("abort", onAbort);
 }
 
 async function fetchManifestText(
@@ -29,18 +32,30 @@ async function fetchManifestText(
 ): Promise<string> {
   const safeUrl = videoMediaURL(url);
   if (!safeUrl) throw new Error("untrustedStreamAsset");
-  const response = await fetch(safeUrl, {
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-    signal: requestSignal(signal, MANIFEST_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error("requestFailed");
-  const len = Number(response.headers.get("content-length"));
-  if (Number.isFinite(len) && len > MAX_MANIFEST_BYTES)
-    throw new Error("responseTooLarge");
-  const buf = new Uint8Array(await response.arrayBuffer());
-  if (buf.byteLength > MAX_MANIFEST_BYTES) throw new Error("responseTooLarge");
-  return new TextDecoder().decode(buf);
+  const controller = new AbortController();
+  const stopUser = forwardAbort(signal, controller);
+  const stopTimeout = forwardAbort(
+    AbortSignal.timeout(MANIFEST_TIMEOUT_MS),
+    controller,
+  );
+  try {
+    const response = await fetch(safeUrl, {
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error("requestFailed");
+    const len = Number(response.headers.get("content-length"));
+    if (Number.isFinite(len) && len > MAX_MANIFEST_BYTES)
+      throw new Error("responseTooLarge");
+    const buf = new Uint8Array(await response.arrayBuffer());
+    if (buf.byteLength > MAX_MANIFEST_BYTES)
+      throw new Error("responseTooLarge");
+    return new TextDecoder().decode(buf);
+  } finally {
+    stopUser();
+    stopTimeout();
+  }
 }
 
 async function fetchSegmentBytes(
@@ -54,41 +69,52 @@ async function fetchSegmentBytes(
   if (seg.byteRange) {
     headers.Range = `bytes=${seg.byteRange.start}-${seg.byteRange.end}`;
   }
-  const response = await fetch(safeUrl, {
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-    headers,
-    signal: requestSignal(signal, SEGMENT_TIMEOUT_MS),
-  });
-  if (!response.ok) throw new Error("requestFailed");
-  if (seg.byteRange && response.status !== 206 && response.status !== 200) {
-    throw new Error("requestFailed");
-  }
-  const lenHeader = response.headers.get("content-length");
-  const len = lenHeader ? Number(lenHeader) : NaN;
-  if (Number.isFinite(len) && len > 0) {
-    if (!seg.byteRange && totalBytes.current + len > MAX_MEDIA_BYTES) {
-      throw new Error("streamTooLarge");
-    }
-    if (seg.byteRange && response.status === 200 && len > MAX_MEDIA_BYTES) {
-      throw new Error("streamTooLarge");
-    }
-  }
-  let bytes: Uint8Array;
-  if (seg.byteRange && response.status === 200) {
-    const full = new Uint8Array(await response.arrayBuffer());
-    if (seg.byteRange.end >= full.byteLength) {
+  const controller = new AbortController();
+  const stopUser = forwardAbort(signal, controller);
+  const stopTimeout = forwardAbort(
+    AbortSignal.timeout(SEGMENT_TIMEOUT_MS),
+    controller,
+  );
+  try {
+    const response = await fetch(safeUrl, {
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      headers,
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error("requestFailed");
+    if (seg.byteRange && response.status !== 206 && response.status !== 200) {
       throw new Error("requestFailed");
     }
-    bytes = full.slice(seg.byteRange.start, seg.byteRange.end + 1);
-  } else {
-    bytes = new Uint8Array(await response.arrayBuffer());
+    const lenHeader = response.headers.get("content-length");
+    const len = lenHeader ? Number(lenHeader) : NaN;
+    if (Number.isFinite(len) && len > 0) {
+      if (!seg.byteRange && totalBytes.current + len > MAX_MEDIA_BYTES) {
+        throw new Error("streamTooLarge");
+      }
+      if (seg.byteRange && response.status === 200 && len > MAX_MEDIA_BYTES) {
+        throw new Error("streamTooLarge");
+      }
+    }
+    let bytes: Uint8Array;
+    if (seg.byteRange && response.status === 200) {
+      const full = new Uint8Array(await response.arrayBuffer());
+      if (seg.byteRange.end >= full.byteLength) {
+        throw new Error("requestFailed");
+      }
+      bytes = full.slice(seg.byteRange.start, seg.byteRange.end + 1);
+    } else {
+      bytes = new Uint8Array(await response.arrayBuffer());
+    }
+    totalBytes.current += bytes.byteLength;
+    if (totalBytes.current > MAX_MEDIA_BYTES) {
+      throw new Error("streamTooLarge");
+    }
+    return bytes;
+  } finally {
+    stopUser();
+    stopTimeout();
   }
-  totalBytes.current += bytes.byteLength;
-  if (totalBytes.current > MAX_MEDIA_BYTES) {
-    throw new Error("streamTooLarge");
-  }
-  return bytes;
 }
 
 function findMatchingDashAudio(tracks: DashTrack[]): DashTrack | undefined {
@@ -282,79 +308,90 @@ export async function downloadStreamTrack(
   signal?: AbortSignal,
 ): Promise<string> {
   const internal = new AbortController();
-  const runSignal = signal
-    ? AbortSignal.any([signal, internal.signal])
-    : internal.signal;
+  const stopForward = forwardAbort(signal, internal);
   const abortRun = (error: unknown) => {
     if (!internal.signal.aborted) internal.abort(error);
   };
 
   let container = track.container;
   let videoSet = track.videoSegments;
-  if (!videoSet && track.videoPlaylistUrl) {
-    const resolved = await resolvePlaylistSegments(
-      track.videoPlaylistUrl,
-      runSignal,
-    );
-    container = resolved.container;
-    videoSet = {
-      ...(resolved.init ? { init: resolved.init } : {}),
-      segments: resolved.segments,
-    };
-  }
-  if (!videoSet?.segments.length) throw new Error("emptyStream");
-
-  const wantsAudio = Boolean(track.audioPlaylistUrl || track.audioSegments);
   let audioSet = track.audioSegments;
-  if (!audioSet && track.audioPlaylistUrl) {
-    const resolved = await resolvePlaylistSegments(
-      track.audioPlaylistUrl,
-      runSignal,
-    );
-    if (resolved.container === "fmp4" && resolved.segments.length) {
-      audioSet = {
+  let videoParts: Uint8Array[];
+  let audioParts: Uint8Array[];
+  try {
+    if (!videoSet && track.videoPlaylistUrl) {
+      const resolved = await resolvePlaylistSegments(
+        track.videoPlaylistUrl,
+        internal.signal,
+      );
+      container = resolved.container;
+      videoSet = {
         ...(resolved.init ? { init: resolved.init } : {}),
         segments: resolved.segments,
       };
     }
-  }
+    if (!videoSet?.segments.length) throw new Error("emptyStream");
 
-  const canMuxAudio =
-    container === "fmp4" &&
-    Boolean(videoSet.init) &&
-    Boolean(audioSet?.init) &&
-    Boolean(audioSet?.segments.length);
-  if (wantsAudio && !canMuxAudio) {
-    throw new Error("unsupportedStreamMux");
-  }
+    const wantsAudio = Boolean(track.audioPlaylistUrl || track.audioSegments);
+    if (!audioSet && track.audioPlaylistUrl) {
+      const resolved = await resolvePlaylistSegments(
+        track.audioPlaylistUrl,
+        internal.signal,
+      );
+      if (resolved.container === "fmp4" && resolved.segments.length) {
+        audioSet = {
+          ...(resolved.init ? { init: resolved.init } : {}),
+          segments: resolved.segments,
+        };
+      }
+    }
 
-  const videoQueue: MediaSegment[] = [
-    ...(videoSet.init ? [videoSet.init] : []),
-    ...videoSet.segments,
-  ];
-  const audioQueue: MediaSegment[] = audioSet
-    ? [...(audioSet.init ? [audioSet.init] : []), ...audioSet.segments]
-    : [];
+    const canMuxAudio =
+      container === "fmp4" &&
+      Boolean(videoSet.init) &&
+      Boolean(audioSet?.init) &&
+      Boolean(audioSet?.segments.length);
+    if (wantsAudio && !canMuxAudio) {
+      throw new Error("unsupportedStreamMux");
+    }
 
-  const totalCount = videoQueue.length + audioQueue.length;
-  let doneCount = 0;
-  onProgress?.(0, totalCount);
-  const step = () => {
-    doneCount++;
-    onProgress?.(doneCount, totalCount);
-  };
+    const videoQueue: MediaSegment[] = [
+      ...(videoSet.init ? [videoSet.init] : []),
+      ...videoSet.segments,
+    ];
+    const audioQueue: MediaSegment[] = audioSet
+      ? [...(audioSet.init ? [audioSet.init] : []), ...audioSet.segments]
+      : [];
 
-  const totalBytes = { current: 0 };
-  let videoParts: Uint8Array[];
-  let audioParts: Uint8Array[];
-  try {
+    const totalCount = videoQueue.length + audioQueue.length;
+    let doneCount = 0;
+    onProgress?.(0, totalCount);
+    const step = () => {
+      doneCount++;
+      onProgress?.(doneCount, totalCount);
+    };
+
+    const totalBytes = { current: 0 };
     [videoParts, audioParts] = await Promise.all([
-      downloadAllSegments(videoQueue, totalBytes, step, runSignal, abortRun),
+      downloadAllSegments(
+        videoQueue,
+        totalBytes,
+        step,
+        internal.signal,
+        abortRun,
+      ),
       audioQueue.length
-        ? downloadAllSegments(audioQueue, totalBytes, step, runSignal, abortRun)
+        ? downloadAllSegments(
+            audioQueue,
+            totalBytes,
+            step,
+            internal.signal,
+            abortRun,
+          )
         : Promise.resolve([] as Uint8Array[]),
     ]);
   } finally {
+    stopForward();
     internal.abort();
   }
 

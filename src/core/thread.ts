@@ -1,7 +1,11 @@
 import { highResolutionCandidates } from "./images";
+import {
+  escapeMarkdown,
+  escapeMarkdownBody,
+  formatTweetDate,
+  markdownLabels,
+} from "./markdown";
 import type { Language, MediaItem, Tweet } from "./types";
-
-const escape = (s: string) => s.replace(/([\\`*_{}\[\]<>])/g, "\\$1");
 
 function compareTweetsOrder(a: Tweet, b: Tweet): number {
   const ta = a.createdAt ?? Infinity;
@@ -129,60 +133,47 @@ export function threadToMarkdown(
 ): string {
   if (!tweets.length) return "";
   const root = tweets[0]!;
-  const labels = {
+  const baseLabels = markdownLabels[language];
+  const threadLabels = {
     en: {
-      dateUnavailable: "Date unavailable",
-      viewOriginal: "View original",
-      incomplete: "Incomplete text: only the visible excerpt was available.",
       posts: `${tweets.length} posts`,
       photo: "Photo",
       link: "link",
     },
     zh: {
-      dateUnavailable: "日期未知",
-      viewOriginal: "查看原文",
-      incomplete: "正文不完整：仅取得页面摘录。",
       posts: `共 ${tweets.length} 条串文`,
       photo: "配图",
       link: "原帖",
     },
     ja: {
-      dateUnavailable: "日時不明",
-      viewOriginal: "元のポスト",
-      incomplete: "本文が不完全です。表示された抜粋のみ取得しました。",
       posts: `${tweets.length}件のポスト`,
       photo: "画像",
       link: "リンク",
     },
   }[language];
 
-  const date =
-    root.createdAt === null
-      ? labels.dateUnavailable
-      : new Date(root.createdAt).toISOString();
+  const date = formatTweetDate(root.createdAt, language);
 
   const sections = tweets.map((tweet, index) => {
-    const body = escape(tweet.text)
-      .replace(/^(\s{0,3})([#+\-])(?=\s)/gm, "$1\\$2")
-      .replace(/^(\s{0,3}\d+)([.)])(?=\s)/gm, "$1\\$2");
+    const body = escapeMarkdownBody(tweet.text);
     const heading =
       index === 0
         ? `## 1/${tweets.length}`
-        : `## ${index + 1}/${tweets.length} ([${labels.link}](${tweet.url}))`;
+        : `## ${index + 1}/${tweets.length} ([${threadLabels.link}](${tweet.url}))`;
     const parts = ["---", "", heading, "", body];
-    if (!tweet.complete) parts.push("", `> ${labels.incomplete}`);
+    if (!tweet.complete) parts.push("", `> ${baseLabels.incomplete}`);
     for (let i = 0; i < tweet.photos.length; i++) {
       const url =
         highResolutionCandidates(tweet.photos[i]!)[0] ?? tweet.photos[i]!;
-      parts.push("", `![${labels.photo} ${index + 1}-${i + 1}](${url})`);
+      parts.push("", `![${threadLabels.photo} ${index + 1}-${i + 1}](${url})`);
     }
     return parts.join("\n");
   });
 
   return [
-    `# ${escape(root.author.name)} (@${escape(root.author.handle)})`,
+    `# ${escapeMarkdown(root.author.name)} (@${escapeMarkdown(root.author.handle)})`,
     "",
-    `${labels.posts} · ${date} · [${labels.viewOriginal}](${root.url})`,
+    `${threadLabels.posts} · ${date} · [${baseLabels.viewOriginal}](${root.url})`,
     "",
     ...sections,
     "",

@@ -5,33 +5,40 @@ import { connectionPath, intersectBoxes } from "../core/connection";
 import type { Box } from "../core/connection";
 import { useWorkspace } from "./shared";
 
-function visibleBox(element: HTMLElement): Box | null {
+type ClipNode = { element: HTMLElement; clipX: boolean; clipY: boolean };
+
+function clippingAncestors(element: HTMLElement): ClipNode[] {
+  const nodes: ClipNode[] = [];
+  for (
+    let parent = element.parentElement;
+    parent && parent !== document.body && parent !== document.documentElement;
+    parent = parent.parentElement
+  ) {
+    // Root scrolling is clipped by the viewport above, not the root's moving box.
+    const style = getComputedStyle(parent);
+    const clipX = /auto|scroll|hidden|clip/.test(style.overflowX),
+      clipY = /auto|scroll|hidden|clip/.test(style.overflowY);
+    if (clipX || clipY) nodes.push({ element: parent, clipX, clipY });
+  }
+  return nodes;
+}
+
+function visibleBox(element: HTMLElement, clips: ClipNode[]): Box | null {
   let box = intersectBoxes(element.getBoundingClientRect(), {
     left: 0,
     top: 0,
     right: innerWidth,
     bottom: innerHeight,
   });
-  for (
-    let parent = element.parentElement;
-    parent &&
-    parent !== document.body &&
-    parent !== document.documentElement &&
-    box;
-    parent = parent.parentElement
-  ) {
-    // Root scrolling is clipped by the viewport above, not the root's moving box.
-    const style = getComputedStyle(parent),
-      bounds = parent.getBoundingClientRect();
-    const clipX = /auto|scroll|hidden|clip/.test(style.overflowX),
-      clipY = /auto|scroll|hidden|clip/.test(style.overflowY);
-    if (clipX || clipY)
-      box = intersectBoxes(box, {
-        left: clipX ? bounds.left : box.left,
-        right: clipX ? bounds.right : box.right,
-        top: clipY ? bounds.top : box.top,
-        bottom: clipY ? bounds.bottom : box.bottom,
-      });
+  for (const { element: parent, clipX, clipY } of clips) {
+    if (!box) break;
+    const bounds = parent.getBoundingClientRect();
+    box = intersectBoxes(box, {
+      left: clipX ? bounds.left : box.left,
+      right: clipX ? bounds.right : box.right,
+      top: clipY ? bounds.top : box.top,
+      bottom: clipY ? bounds.bottom : box.bottom,
+    });
   }
   return box;
 }
@@ -54,9 +61,14 @@ export function TweetConnection({ model }: { model: Workspace }) {
     setGeometry(null);
     const root = marker.current!.getRootNode() as Document | ShadowRoot;
     let frame = 0,
+      clipsStale = false,
       observedTarget: HTMLElement | null = null,
-      observedRow: HTMLElement | null = null;
-    const sizes = new ResizeObserver(() => schedule());
+      observedRow: HTMLElement | null = null,
+      targetClips: ClipNode[] = [],
+      rowClips: ClipNode[] = [];
+    const sizes = new ResizeObserver(() => {
+      if (!frame) schedule();
+    });
     const update = () => {
       frame = 0;
       const target = findArticle(id),
@@ -72,14 +84,24 @@ export function TweetConnection({ model }: { model: Workspace }) {
         if (observedTarget) sizes.unobserve(observedTarget);
         sizes.observe(target);
         observedTarget = target;
+        targetClips = clippingAncestors(target);
+      } else if (
+        clipsStale ||
+        targetClips.some((c) => !c.element.isConnected)
+      ) {
+        targetClips = clippingAncestors(target);
       }
       if (row !== observedRow) {
         if (observedRow) sizes.unobserve(observedRow);
         sizes.observe(row);
         observedRow = row;
+        rowClips = clippingAncestors(row);
+      } else if (clipsStale || rowClips.some((c) => !c.element.isConnected)) {
+        rowClips = clippingAncestors(row);
       }
-      const targetBox = visibleBox(target),
-        rowBox = visibleBox(row);
+      clipsStale = false;
+      const targetBox = visibleBox(target, targetClips),
+        rowBox = visibleBox(row, rowClips);
       const next =
         targetBox && rowBox && !model.snapshot().modal
           ? {
@@ -104,6 +126,7 @@ export function TweetConnection({ model }: { model: Workspace }) {
     }
     refresh.current = schedule;
     const changed = new MutationObserver((records) => {
+      if (frame) return;
       if (
         records.some(
           (r) =>
@@ -139,9 +162,13 @@ export function TweetConnection({ model }: { model: Workspace }) {
         return;
       model.clearSelection();
     };
+    const onResize = () => {
+      clipsStale = true;
+      schedule();
+    };
     window.addEventListener("scroll", schedule, true);
     root.addEventListener("scroll", schedule, true);
-    window.addEventListener("resize", schedule);
+    window.addEventListener("resize", onResize);
     document.addEventListener("load", schedule, true);
     document.addEventListener("click", blankClick, true);
     schedule();
@@ -152,7 +179,7 @@ export function TweetConnection({ model }: { model: Workspace }) {
       changed.disconnect();
       window.removeEventListener("scroll", schedule, true);
       root.removeEventListener("scroll", schedule, true);
-      window.removeEventListener("resize", schedule);
+      window.removeEventListener("resize", onResize);
       document.removeEventListener("load", schedule, true);
       document.removeEventListener("click", blankClick, true);
     };

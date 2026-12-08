@@ -321,20 +321,42 @@ export function activeRules(settings: FilteringSettings): FilterRule[] {
     ...settings.customRules,
   ].filter((r) => r.enabled && r.severity >= threshold);
 }
+interface CompiledFiltering {
+  whitelist: Set<string>;
+  blacklist: Set<string>;
+  rules: { id: string; match: FilterRule["match"]; terms: string[] }[];
+}
+const compiledCache = new WeakMap<FilteringSettings, CompiledFiltering>();
+function compileFiltering(settings: FilteringSettings): CompiledFiltering {
+  const cached = compiledCache.get(settings);
+  if (cached) return cached;
+  const compiled: CompiledFiltering = {
+    whitelist: new Set(settings.whitelist.map((h) => h.toLowerCase())),
+    blacklist: new Set(settings.blacklist.map((h) => h.toLowerCase())),
+    rules: activeRules(settings).map((rule) => ({
+      id: rule.id,
+      match: rule.match,
+      terms: rule.terms.map(fold),
+    })),
+  };
+  compiledCache.set(settings, compiled);
+  return compiled;
+}
 export function filterReason(
   tweet: Tweet,
   settings: FilteringSettings,
 ): string | null {
   if (!settings.enabled) return null;
+  const compiled = compileFiltering(settings);
   const handle = tweet.author.handle.toLowerCase();
-  if (settings.whitelist.includes(handle)) return null;
-  if (settings.blacklist.includes(handle)) return "blacklist";
+  if (compiled.whitelist.has(handle)) return null;
+  if (compiled.blacklist.has(handle)) return "blacklist";
   const text = fold(tweet.text);
   return (
-    activeRules(settings).find((rule) =>
+    compiled.rules.find((rule) =>
       rule.match === "all"
-        ? rule.terms.every((term) => text.includes(fold(term)))
-        : rule.terms.some((term) => text.includes(fold(term))),
+        ? rule.terms.every((term) => text.includes(term))
+        : rule.terms.some((term) => text.includes(term)),
     )?.id ?? null
   );
 }

@@ -17,7 +17,7 @@ import {
   zoomAt,
 } from "../core/images";
 import { translator } from "./i18n";
-import { useWorkspace } from "./shared";
+import { activeFocus, useWorkspace } from "./shared";
 type Transform = { x: number; y: number; scale: number };
 export function ImageReader({
   model,
@@ -129,7 +129,7 @@ export function ImageReader({
     );
   };
   useEffect(() => {
-    const previous = document.activeElement;
+    const previous = activeFocus();
     modal.current?.focus();
     return () => {
       if (previous instanceof HTMLElement) previous.focus();
@@ -174,11 +174,7 @@ export function ImageReader({
             "button:not(:disabled)",
           ) ?? []),
         ];
-        const root = modal.current?.getRootNode();
-        const active =
-          root instanceof ShadowRoot
-            ? root.activeElement
-            : document.activeElement;
+        const active = activeFocus();
         if (
           event.shiftKey &&
           (active === controls[0] || active === modal.current)

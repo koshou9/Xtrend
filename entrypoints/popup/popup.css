@@ -6,6 +6,7 @@ html.xt-popup-document,
   height: 560px;
   margin: 0;
   padding: 0;
+  color-scheme: light dark;
 }
 .xt-popup-document #root {
   width: 100%;

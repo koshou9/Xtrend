@@ -93,7 +93,7 @@ export function App({
       )}
       {modal?.type === "star" && <StarMap model={model} tweet={modal.tweet} />}
       {modal?.type === "grok" && (
-        <GrokAssistant model={model} tweet={modal.tweet} />
+        <GrokAssistant key={modal.tweet.id} model={model} tweet={modal.tweet} />
       )}
       {modal?.type === "image" && (
         <ImageReader

@@ -2,12 +2,12 @@
 
 [English](#english)
 
-## 0.3.5 本次更新
+## 0.3.6 本次更新
 
-- 修复分段视频下载并发取消、音频合流前置校验与 HTTP 区间请求边界保护，避免静默丢声或错误拼接。
-- 修正 DASH 清单 `0` 号段编号解析、嵌套加密检测与非法域名拦截；减少大视频合流阶段的重复内存拷贝。
-- 去重页面捕获的编码子清单，保持 HLS / DASH 清晰度列表准确简洁。
-- 延续 0.3.4 的帖子媒体识别与下载、星图保留分页及收藏保护功能，完整改动见[变更记录](CHANGELOG.md)，优化范围见[优化说明](docs/OPTIMIZATION-0.3.0.md)。
+- 新增推文详情页「串文阅读」功能：检测到作者连续发出至少 2 条串文时可一键通读作者主链（自动过滤路人回复），支持原页滚动增量补齐、整串复制／下载 Markdown 文稿、大图阅读联动以及一键合并存入本地收藏夹。
+- 补强分段视频（HLS `.m3u8` / DASH `.mpd`）提前识别范围至点赞、精选、社群、探索与书签夹等页面，修复夹杂附加数据块时的片段跳过问题，并修复批量下载不可用时的状态提示覆盖问题。
+- 修复多列滚屏时徽章信息卡收起时机的边界问题，并将媒体、分段流与长串阅读检查纳入正式浏览器校验。
+- 完整改动见[变更记录](CHANGELOG.md)，优化范围见[优化说明](docs/OPTIMIZATION-0.3.0.md)。
 
 ## 目录
 
@@ -23,7 +23,7 @@
 
 ## 项目简介
 
-当前源码版本：**0.3.5**。支持 Chrome、Edge 和 Firefox，使用 WXT、React 和 TypeScript 构建；不需要部署 Xtrend 服务器。
+当前源码版本：**0.3.6**。支持 Chrome、Edge 和 Firefox，使用 WXT、React 和 TypeScript 构建；不需要部署 Xtrend 服务器。
 
 把 X 时间线变成本地阅读桌面：流速徽章、本页热榜、图片阅读、Markdown 与表格导出、转发星图、收藏夹、AI 评论草稿，以及评论屏蔽、色卡和私有监控。
 
@@ -40,7 +40,7 @@ npm run build
 
 Chrome 加载生成的 `.output/chrome-mv3/` 文件夹即可。需要 Edge 或 Firefox 时，运行 `npm run build:all`，分别使用 `.output/edge-mv3/` 和 `.output/firefox-mv3/`。
 
-完整交付包通过 `npm run release` 生成，位于 `release/0.3.5/`，包括 `Xtrend-0.3.5-chrome.zip`、`Xtrend-0.3.5-edge.zip`、`Xtrend-0.3.5-firefox.zip`、源码 ZIP、安装说明与校验值。所需环境和完整检查步骤见[开发和复查](#开发和复查)。
+完整交付包通过 `npm run release` 生成，位于 `release/0.3.6/`，包括 `Xtrend-0.3.6-chrome.zip`、`Xtrend-0.3.6-edge.zip`、`Xtrend-0.3.6-firefox.zip`、源码 ZIP、安装说明与校验值。所需环境和完整检查步骤见[开发和复查](#开发和复查)。
 
 ### Chrome / Edge
 
@@ -69,7 +69,8 @@ Firefox 中 Bark 和外部 AI 服务需要 140 或更新版本，并需要网站
 - **热度榜设置**：点击热榜右上角设置图标，直接打开专用窗口。显示数量默认 10 条，可设为 1–1,000；六个显示项可独立开关。所有有效修改自动保存并立即生效，不需要点击保存。原来的语言、阈值等选项保留在“全部设置”。
 - **仅看热帖**：同时过滤时间线和热榜，默认最低浏览量为 10,000，可自行修改；浏览量未知的推文保留。有新数据达到要求时会恢复显示。关闭过滤或取消当前范围会恢复原来的内容，不删除推文。
 - **生效范围和贴边隐藏**：首页／推荐流、列表、个人主页和推文详情分别开关；不适用的页面不显示热榜。取消当前页面后，可从工具栏弹窗进入“热度榜设置”重新开启。点击标题栏新增的“靠边收起”按钮，会自动滑向最近的左侧或右侧；开启贴边隐藏后，把窗口拖到左右边缘松手也会收起。悬停、聚焦或点击边缘标签可临时展开，移开后重新收起。直接把收起的标签拖到页面任意位置即可恢复悬浮，窄窗口也适用。位置和贴边状态会保留。收起与展开连续滑动、渐隐渐现，拖动时立即跟手；系统开启减少动态效果时停用动画。
-- **图片与媒体下载**：点击推文照片打开阅读器，支持滚轮缩放、拖动平移、双击切换原始比例与适应窗口（`+`、`-`、`0`、`Esc` 可用，长图以 900px 为目标宽度）及直接下载原图。含图片、GIF 或视频的帖子右上角显示下载按钮，可查看清单、选择视频清晰度并下载到本地默认下载目录（仅支持 X 原生 MP4，不支持分段流）。
+- **图片与媒体下载**：点击推文照片打开阅读器，支持滚轮缩放、拖动平移、双击切换原始比例与适应窗口（`+`、`-`、`0`、`Esc` 可用，长图以 900px 为目标宽度）及直接下载原图。含图片、GIF 或视频的帖子右上角显示下载按钮，可查看清单、选择视频清晰度并下载到本地默认下载目录（支持 X 原生 MP4 直链，以及 HLS `.m3u8` / DASH `.mpd` 分段视频流自动合成）。
+- **串文阅读**：仅在推文详情页且读到同一作者连续发出至少 2 条串文时显示按钮，仅拼接作者本人主链、自动过滤路人回复；坚持被动只读，滚动原页加载出后续内容后自动补齐，支持整串复制、下载 Markdown 文稿以及一键合并存入本地收藏夹。
 - **复制**：打开原来的分享菜单，选择“复制为 Markdown”。剪贴板不可用时显示手动复制窗口。只有截断正文时会标注不完整。
 - **星图**：点击推文旁的连线图标。可搜索、筛选，切换人物列表与引用河流；每次操作只加载一页。顶部原帖作者和列表人物显示头像，点击头像打开主页；列表中的姓名按钮用于在星图中定位人物。
 - **AI 评论**：工具栏弹窗 → AI 评论，可选 X Grok、OpenAI 兼容服务或本机 Ollama，设置评论数量（1–30）、新增／修改／删除模板及临时对话。外部服务需要填写地址和模型并授权；OpenAI 兼容服务还需填写密钥，密钥不随备份导出。生成后选择一条评论，可编辑后复制或填入回复框。
@@ -223,7 +224,7 @@ GitHub 的[自动检查配置](.github/workflows/verify.yml)在推送、合并�
 
 ## 验证范围与已知限制
 
-0.3.5 的检查记录为 **179 项功能与边界检查、120 项浏览器检查**，包括 6 项 AI 服务与模板操作检查；三种浏览器构建和 Firefox 临时安装通过。详细范围见[验证记录](docs/VERIFICATION.md)。
+0.3.6 的检查记录为 **185 项功能与边界检查、122 项浏览器检查**，包括 6 项 AI 服务与模板操作检查；三种浏览器构建和 Firefox 临时安装通过。详细范围见[验证记录](docs/VERIFICATION.md)。
 
 - 自动检查使用隔离的构造页面和本机测试服务，不使用真实账号或外部服务密钥，不自动发布评论。
 - 当前版本的真实 X／Grok、X Pro、Edge／Firefox 账号流程和 Bark 手机送达仍需分别验收，不能沿用 0.2.9 的历史结果。
@@ -247,7 +248,7 @@ GitHub 的[自动检查配置](.github/workflows/verify.yml)在推送、合并�
 
 Xtrend is a local reading workspace for X. It adds reading, ranking, filtering, and drafting tools to supported X pages. It runs as a browser extension for Chrome, Edge, and Firefox, and does not require an Xtrend server.
 
-**Current source version: 0.3.5.** This repository contains source code; generated installation packages and local verification output are not committed. Build the extension locally, or use an installation ZIP supplied separately. See the [changelog](CHANGELOG.md) and [verification record](docs/VERIFICATION.md).
+**Current source version: 0.3.6.** This repository contains source code; generated installation packages and local verification output are not committed. Build the extension locally, or use an installation ZIP supplied separately. See the [changelog](CHANGELOG.md) and [verification record](docs/VERIFICATION.md).
 
 ## What it does
 
@@ -256,7 +257,8 @@ Xtrend is a local reading workspace for X. It adds reading, ranking, filtering, 
 - **Saved posts:** Manually saves posts with tags and notes. Search the text, author, tags, or notes; filter by tag, expand full text, edit, export, or preview a merge import. Existing saved posts and notes take priority. The library holds up to 100 posts / 2MB, is shared across local X accounts, and is separate from settings backups and X bookmarks.
 - **Hot-post filtering:** Filters the timeline and ranking by a minimum view count. Posts with unknown counts remain visible; filtering does not delete posts.
 - **Comment filtering:** Applies local allowlists, blocklists, and phrase rules to replies with a clear reply relationship on a post detail page. Rules can be customized or imported from a local JSON file; the rule trial tests unsaved rules without changing the page.
-- **Image reader:** Opens post images with zoom and pan controls, including a tall-image reading layout.
+- **Image reader and media download:** Opens post images with zoom and pan controls (including a tall-image reading layout) and downloads original photos, GIFs, direct MP4s, and HLS `.m3u8` / DASH `.mpd` segmented video streams.
+- **Thread reader:** On post detail pages where at least 2 consecutive posts by the same author are loaded, assembles only the author's main chain (filtering out bystander replies), updates passively as the original page scrolls, and exports the full thread as Markdown or saves it into the local Saved posts library.
 - **Markdown and CSV export:** Copies a post as Markdown and exports up to 200 selected, already loaded posts as Markdown or a CSV spreadsheet, keeping external text literal.
 - **Repost and quote map:** Browses X-returned repost and quote results, with search, filtering, pagination, and a quote river. The original author and list entries show X-hosted avatars; click an avatar to open a profile or a list name to locate that person on the map. Missing or failed images use a text fallback. Reopening or refreshing updates profiles; results may be incomplete.
 - **AI reply drafts:** Choose X Grok, an OpenAI-compatible service, or Ollama. Configure 1–30 replies and manage templates, then choose, edit, copy, or insert a draft into the matching reply box. Nothing is published automatically. Private Grok generation stops if private mode cannot be confirmed.
@@ -268,11 +270,11 @@ Xtrend is a local reading workspace for X. It adds reading, ranking, filtering, 
 
 No Node.js setup is needed to install a packaged extension.
 
-For a source checkout, run `npm ci` and `npm run build`, then load `.output/chrome-mv3/` in Chrome. `npm run build:all` also creates `.output/edge-mv3/` and `.output/firefox-mv3/`. The complete release command generates browser and source ZIPs, installation notes, verification output, and checksums in `release/0.3.5/`.
+For a source checkout, run `npm ci` and `npm run build`, then load `.output/chrome-mv3/` in Chrome. `npm run build:all` also creates `.output/edge-mv3/` and `.output/firefox-mv3/`. The complete release command generates browser and source ZIPs, installation notes, verification output, and checksums in `release/0.3.6/`.
 
 ### Chrome and Edge
 
-1. Unzip the matching browser package from `release/0.3.5/`.
+1. Unzip the matching browser package from `release/0.3.6/`.
 2. Open the browser's extensions management page and enable Developer mode.
 3. Choose **Load unpacked** and select the extracted folder containing `manifest.json`.
 4. Refresh open X tabs, then pin Xtrend to the browser toolbar.
@@ -292,7 +294,7 @@ Temporary add-ons must be loaded again after Firefox restarts. A permanently ins
 1. Open or refresh a supported page at `https://x.com/` or `https://pro.x.com/`.
 2. Read the badges next to posts and open the floating ranking to sort posts already seen on the page.
 3. Open Xtrend from the browser toolbar to configure filters, ranking, monitoring, appearance, AI drafts, and other settings.
-4. Use a post's image, Markdown, map, saved-post, or AI controls when needed. External AI services need an endpoint and model; OpenAI-compatible services also require a key. Review the selected text, prompt, and draft before copying or placing it in a reply box.
+4. Use a post's image, media (photos, GIFs, direct MP4, and HLS `.m3u8` / DASH `.mpd` streams), Markdown, map, saved-post, or AI controls when needed. External AI services need an endpoint and model; OpenAI-compatible services also require a key. Review the selected text, prompt, and draft before copying or placing it in a reply box.
 5. For monitoring, configure a target and thresholds in the Monitoring section. Enable Bark separately only if notifications are wanted.
 6. Open saved posts from a post, the ranking footer, or the popup's About section. Save tags and notes before leaving. Imports accept exported JSON up to 3MB, show a preview, and add only new entries; invalid or oversized imports leave the library unchanged. Each entry accepts up to 10 tags of 30 characters and a note of 2,000 characters.
 
@@ -333,7 +335,7 @@ npx playwright install chromium firefox
 npm run verify:release
 ```
 
-`verify:release` runs formatting, type, dependency, unit, build, browser interaction, and Firefox installation checks, preparing the preview automatically. Run `npm run release` to repeat verification and create the complete distribution in `release/0.3.5/`. Results in `test-results/` are local output, not repository files.
+`verify:release` runs formatting, type, dependency, unit, build, browser interaction, and Firefox installation checks, preparing the preview automatically. Run `npm run release` to repeat verification and create the complete distribution in `release/0.3.6/`. Results in `test-results/` are local output, not repository files.
 
 For individual browser interaction checks, start `npm run preview -- --port 5179 --strictPort` in a separate terminal, then run:
 
@@ -344,7 +346,7 @@ npm run test:browser
 
 The preview uses synthetic data, does not connect to X, and is not included in the extension packages. It does not establish that live X, Grok, Edge, Firefox accounts, or Bark delivery work. See the [verification record](docs/VERIFICATION.md) for the current scope.
 
-The 0.3.5 verification records 179 unit/boundary checks and 120 browser checks, including six AI checks, plus all three builds and Firefox temporary installation. Firefox lint reports zero errors and six known warnings. Real-account flows, phone delivery, store publication, and permanent Firefox signing require separate verification. GitHub runs the same checks on pushes and pull requests; consult the [run for the relevant commit](https://github.com/koshou9/Xtrend/actions/workflows/verify.yml).
+The 0.3.6 verification records 185 unit/boundary checks and 122 browser checks, including six AI checks, plus all three builds and Firefox temporary installation. Firefox lint reports zero errors and six known warnings. Real-account flows, phone delivery, store publication, and permanent Firefox signing require separate verification. GitHub runs the same checks on pushes and pull requests; consult the [run for the relevant commit](https://github.com/koshou9/Xtrend/actions/workflows/verify.yml).
 
 ## License
 

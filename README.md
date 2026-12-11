@@ -2,11 +2,11 @@
 
 [English](#english)
 
-## 0.3.7 本次更新
+## 0.3.8 本次更新
 
-- 修复跨浏览器兼容性与隐私边界：权限申请去除端口号以支持 Firefox 默认 Ollama 与自建端口服务，补齐 Firefox 128–139 AI 授权提示；替换新版限定取消 API 以恢复 Chrome / Edge 111–115 分段视频下载；清理废弃 Grok 监听与多余请求头拷贝。
-- 修复星图缓存超千条丢新记录、Bark 混批误丢提醒与时钟回退卡死、后台临时页跳转超时与并发误关，以及扩展后台休眠与时间线切换重扫。
-- 补齐安静时段可见开关、规则/色卡删后新建、窄屏热榜防出界、弹窗焦点恢复、动态版本号、日语 AI 文案、手改提示词保留及深色弹窗防白闪，并收紧源码打包过滤、补充 20 项核心与安全边界回归测试。
+- 调整工具栏扩展弹窗导航布局：将「关于」移至右上角工具栏并保留当前状态高亮，将「收藏」单独列为导航最右侧分区。
+- 优化收藏夹分类浏览：用「全部（总数）」+ 标签胶囊 +「未分类」替换原有下拉筛选，点击即可切换分类并与卡片标签联动。
+- 支持自定义收藏总上限：可在收藏夹顶部直接调整上限（10–2,000 条，默认 100 条），本地体积保护放宽至 5MB、导入文件放宽至 6MB；调低上限时保留已有收藏，仅暂停新增与导入。
 - 完整改动见[变更记录](CHANGELOG.md)，优化范围见[优化说明](docs/OPTIMIZATION-0.3.0.md)。
 
 ## 目录
@@ -23,7 +23,7 @@
 
 ## 项目简介
 
-当前源码版本：**0.3.7**。支持 Chrome、Edge 和 Firefox，使用 WXT、React 和 TypeScript 构建；不需要部署 Xtrend 服务器。
+当前源码版本：**0.3.8**。支持 Chrome、Edge 和 Firefox，使用 WXT、React 和 TypeScript 构建；不需要部署 Xtrend 服务器。
 
 把 X 时间线变成本地阅读桌面：流速徽章、本页热榜、图片阅读、Markdown 与表格导出、转发星图、收藏夹、AI 评论草稿，以及评论屏蔽、色卡和私有监控。
 
@@ -40,7 +40,7 @@ npm run build
 
 Chrome 加载生成的 `.output/chrome-mv3/` 文件夹即可。需要 Edge 或 Firefox 时，运行 `npm run build:all`，分别使用 `.output/edge-mv3/` 和 `.output/firefox-mv3/`。
 
-完整交付包通过 `npm run release` 生成，位于 `release/0.3.7/`，包括 `Xtrend-0.3.7-chrome.zip`、`Xtrend-0.3.7-edge.zip`、`Xtrend-0.3.7-firefox.zip`、源码 ZIP、安装说明与校验值。所需环境和完整检查步骤见[开发和复查](#开发和复查)。
+完整交付包通过 `npm run release` 生成，位于 `release/0.3.8/`，包括 `Xtrend-0.3.8-chrome.zip`、`Xtrend-0.3.8-edge.zip`、`Xtrend-0.3.8-firefox.zip`、源码 ZIP、安装说明与校验值。所需环境和完整检查步骤见[开发和复查](#开发和复查)。
 
 ### Chrome / Edge
 
@@ -224,7 +224,7 @@ GitHub 的[自动检查配置](.github/workflows/verify.yml)在推送、合并�
 
 ## 验证范围与已知限制
 
-0.3.7 的检查记录为 **205 项功能与边界检查、122 项浏览器检查**，包括 6 项 AI 服务与模板操作检查；三种浏览器构建和 Firefox 临时安装通过。详细范围见[验证记录](docs/VERIFICATION.md)。
+0.3.8 的检查记录为 **206 项功能与边界检查、122 项浏览器检查**，包括 6 项 AI 服务与模板操作检查；三种浏览器构建和 Firefox 临时安装通过。详细范围见[验证记录](docs/VERIFICATION.md)。
 
 - 自动检查使用隔离的构造页面和本机测试服务，不使用真实账号或外部服务密钥，不自动发布评论。
 - 当前版本的真实 X／Grok、X Pro、Edge／Firefox 账号流程和 Bark 手机送达仍需分别验收，不能沿用 0.2.9 的历史结果。
@@ -248,13 +248,13 @@ GitHub 的[自动检查配置](.github/workflows/verify.yml)在推送、合并�
 
 Xtrend is a local reading workspace for X. It adds reading, ranking, filtering, and drafting tools to supported X pages. It runs as a browser extension for Chrome, Edge, and Firefox, and does not require an Xtrend server.
 
-**Current source version: 0.3.7.** This repository contains source code; generated installation packages and local verification output are not committed. Build the extension locally, or use an installation ZIP supplied separately. See the [changelog](CHANGELOG.md) and [verification record](docs/VERIFICATION.md).
+**Current source version: 0.3.8.** This repository contains source code; generated installation packages and local verification output are not committed. Build the extension locally, or use an installation ZIP supplied separately. See the [changelog](CHANGELOG.md) and [verification record](docs/VERIFICATION.md).
 
 ## What it does
 
 - **Reading-speed badges:** Shows post view counts, average views per hour, observed growth, and freshness when the page provides accurate readings.
 - **Page rankings:** Ranks posts already seen on the current page, supports text/author/date search, reading presets, configurable fields and thresholds, and lets you jump to a post and return to your previous reading position. Presets do not enable monitoring or notifications.
-- **Saved posts:** Manually saves posts with tags and notes. Search the text, author, tags, or notes; filter by tag, expand full text, edit, export, or preview a merge import. Existing saved posts and notes take priority. The library holds up to 100 posts / 2MB, is shared across local X accounts, and is separate from settings backups and X bookmarks.
+- **Saved posts:** Manually saves posts with tags and notes. Search the text, author, tags, or notes; filter by **All**, tag category pills, or **Uncategorized**, expand full text, edit, export, or preview a merge import. Existing saved posts and notes take priority. The limit defaults to 100 posts and can be customized from 10 to 2,000 posts (up to 5MB total); lowering the limit preserves existing posts while pausing new additions and imports. Saved posts are shared across local X accounts and are separate from settings backups and X bookmarks.
 - **Hot-post filtering:** Filters the timeline and ranking by a minimum view count. Posts with unknown counts remain visible; filtering does not delete posts.
 - **Comment filtering:** Applies local allowlists, blocklists, and phrase rules to replies with a clear reply relationship on a post detail page. Rules can be customized or imported from a local JSON file; the rule trial tests unsaved rules without changing the page.
 - **Image reader and media download:** Opens post images with zoom and pan controls (including a tall-image reading layout) and downloads original photos, GIFs, direct MP4s, and HLS `.m3u8` / DASH `.mpd` segmented video streams.
@@ -270,11 +270,11 @@ Xtrend is a local reading workspace for X. It adds reading, ranking, filtering, 
 
 No Node.js setup is needed to install a packaged extension.
 
-For a source checkout, run `npm ci` and `npm run build`, then load `.output/chrome-mv3/` in Chrome. `npm run build:all` also creates `.output/edge-mv3/` and `.output/firefox-mv3/`. The complete release command generates browser and source ZIPs, installation notes, verification output, and checksums in `release/0.3.7/`.
+For a source checkout, run `npm ci` and `npm run build`, then load `.output/chrome-mv3/` in Chrome. `npm run build:all` also creates `.output/edge-mv3/` and `.output/firefox-mv3/`. The complete release command generates browser and source ZIPs, installation notes, verification output, and checksums in `release/0.3.8/`.
 
 ### Chrome and Edge
 
-1. Unzip the matching browser package from `release/0.3.7/`.
+1. Unzip the matching browser package from `release/0.3.8/`.
 2. Open the browser's extensions management page and enable Developer mode.
 3. Choose **Load unpacked** and select the extracted folder containing `manifest.json`.
 4. Refresh open X tabs, then pin Xtrend to the browser toolbar.
@@ -296,7 +296,7 @@ Temporary add-ons must be loaded again after Firefox restarts. A permanently ins
 3. Open Xtrend from the browser toolbar to configure filters, ranking, monitoring, appearance, AI drafts, and other settings.
 4. Use a post's image, media (photos, GIFs, direct MP4, and HLS `.m3u8` / DASH `.mpd` streams), Markdown, map, saved-post, or AI controls when needed. External AI services need an endpoint and model; OpenAI-compatible services also require a key. Review the selected text, prompt, and draft before copying or placing it in a reply box.
 5. For monitoring, configure a target and thresholds in the Monitoring section. Enable Bark separately only if notifications are wanted.
-6. Open saved posts from a post, the ranking footer, or the popup's About section. Save tags and notes before leaving. Imports accept exported JSON up to 3MB, show a preview, and add only new entries; invalid or oversized imports leave the library unchanged. Each entry accepts up to 10 tags of 30 characters and a note of 2,000 characters.
+6. Open saved posts from a post, the ranking footer, or the popup's Saved tab. Save tags and notes before leaving. Imports accept exported JSON up to 6MB, show a preview, and add only new entries; invalid or oversized imports leave the library unchanged. Each entry accepts up to 10 tags of 30 characters and a note of 2,000 characters.
 
 Example local phrase-rule file:
 
@@ -335,7 +335,7 @@ npx playwright install chromium firefox
 npm run verify:release
 ```
 
-`verify:release` runs formatting, type, dependency, unit, build, browser interaction, and Firefox installation checks, preparing the preview automatically. Run `npm run release` to repeat verification and create the complete distribution in `release/0.3.7/`. Results in `test-results/` are local output, not repository files.
+`verify:release` runs formatting, type, dependency, unit, build, browser interaction, and Firefox installation checks, preparing the preview automatically. Run `npm run release` to repeat verification and create the complete distribution in `release/0.3.8/`. Results in `test-results/` are local output, not repository files.
 
 For individual browser interaction checks, start `npm run preview -- --port 5179 --strictPort` in a separate terminal, then run:
 
@@ -346,7 +346,7 @@ npm run test:browser
 
 The preview uses synthetic data, does not connect to X, and is not included in the extension packages. It does not establish that live X, Grok, Edge, Firefox accounts, or Bark delivery work. See the [verification record](docs/VERIFICATION.md) for the current scope.
 
-The 0.3.7 verification records 205 unit/boundary checks and 122 browser checks, including six AI checks, plus all three builds and Firefox temporary installation. Firefox lint reports zero errors and six known warnings. Real-account flows, phone delivery, store publication, and permanent Firefox signing require separate verification. GitHub runs the same checks on pushes and pull requests; consult the [run for the relevant commit](https://github.com/koshou9/Xtrend/actions/workflows/verify.yml).
+The 0.3.8 verification records 206 unit/boundary checks and 122 browser checks, including six AI checks, plus all three builds and Firefox temporary installation. Firefox lint reports zero errors and six known warnings. Real-account flows, phone delivery, store publication, and permanent Firefox signing require separate verification. GitHub runs the same checks on pushes and pull requests; consult the [run for the relevant commit](https://github.com/koshou9/Xtrend/actions/workflows/verify.yml).
 
 ## License
 

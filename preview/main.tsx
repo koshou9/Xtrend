@@ -70,6 +70,7 @@ const model = new Workspace(
 );
 const services: HubServices = {
   preview: true,
+  library: model.library,
   configureBark: async () => {
     throw new Error("operationFailed");
   },

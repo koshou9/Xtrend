@@ -105,6 +105,19 @@ export interface LibraryPort {
   watch?(changed: () => void): () => void;
 }
 export const LIBRARY_KEY = "saved-posts:v1";
+export const DEFAULT_SAVED_LIMIT = 100;
+export const MIN_SAVED_LIMIT = 10;
+export const MAX_SAVED_LIMIT = 2000;
+export const SAVED_LIBRARY_MAX_BYTES = 5 * 1024 * 1024;
+export const SAVED_EXPORT_MAX_BYTES = 6 * 1024 * 1024;
+export function validSavedLimit(value: unknown): number | null {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= MIN_SAVED_LIMIT &&
+    value <= MAX_SAVED_LIMIT
+    ? value
+    : null;
+}
 export function cleanSavedPost(value: unknown): SavedPost | null {
   if (!value || typeof value !== "object") return null;
   const v = value as SavedPost,
@@ -130,7 +143,7 @@ export function cleanSavedPost(value: unknown): SavedPost | null {
   };
 }
 function savedBatch(value: unknown): SavedPost[] {
-  if (!Array.isArray(value) || value.length > 100)
+  if (!Array.isArray(value) || value.length > MAX_SAVED_LIMIT)
     throw new Error("invalidLibrary");
   const entries = value.map(cleanSavedPost);
   if (
@@ -141,7 +154,7 @@ function savedBatch(value: unknown): SavedPost[] {
   return entries as SavedPost[];
 }
 export function readSavedPosts(text: string): SavedPost[] {
-  if (new TextEncoder().encode(text).length > 3 * 1024 * 1024)
+  if (new TextEncoder().encode(text).length > SAVED_EXPORT_MAX_BYTES)
     throw new Error("invalidLibrary");
   try {
     const data = JSON.parse(text.replace(/^\uFEFF/, ""));
@@ -154,19 +167,31 @@ export function readSavedPosts(text: string): SavedPost[] {
 }
 export class SavedLibrary {
   private queue = Promise.resolve();
-  constructor(private storage: StoragePort) {}
+  constructor(
+    private storage: StoragePort,
+    private getLimit: () => Promise<number> | number = () =>
+      DEFAULT_SAVED_LIMIT,
+  ) {}
   async list(): Promise<SavedPost[]> {
     const data = await this.storage.get(LIBRARY_KEY);
     return Array.isArray(data)
-      ? data.slice(0, 100).flatMap((v) => cleanSavedPost(v) ?? [])
+      ? data.slice(0, MAX_SAVED_LIMIT).flatMap((v) => cleanSavedPost(v) ?? [])
       : [];
   }
-  private update(work: (entries: SavedPost[]) => SavedPost[]) {
+  private update(
+    work: (entries: SavedPost[]) => SavedPost[],
+    options?: { checkBytes?: boolean },
+  ) {
     const task = this.queue.then(async () => {
-      const next = work(await this.list());
+      const entries = await this.list();
+      const next = work(entries);
+      const limit =
+        validSavedLimit(await this.getLimit()) ?? DEFAULT_SAVED_LIMIT;
       if (
-        next.length > 100 ||
-        new TextEncoder().encode(JSON.stringify(next)).length > 2 * 1024 * 1024
+        (next.length > entries.length && next.length > limit) ||
+        (options?.checkBytes !== false &&
+          new TextEncoder().encode(JSON.stringify(next)).length >
+            SAVED_LIBRARY_MAX_BYTES)
       )
         throw new Error("libraryFull");
       if (next.length) await this.storage.set(LIBRARY_KEY, next);
@@ -198,6 +223,8 @@ export class SavedLibrary {
   remove(id: string) {
     if (!/^\d{1,30}$/.test(id))
       return Promise.reject(new Error("invalidRequest"));
-    return this.update((entries) => entries.filter((e) => e.tweet.id !== id));
+    return this.update((entries) => entries.filter((e) => e.tweet.id !== id), {
+      checkBytes: false,
+    });
   }
 }

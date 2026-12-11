@@ -2,8 +2,13 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Bookmark, Download, Upload, Pencil, Trash2 } from "lucide-react";
 import type { Settings, Tweet } from "../core/types";
 import {
+  DEFAULT_SAVED_LIMIT,
+  MAX_SAVED_LIMIT,
+  MIN_SAVED_LIMIT,
   readingPresets,
   readSavedPosts,
+  SAVED_EXPORT_MAX_BYTES,
+  validSavedLimit,
   type LibraryPort,
   type ReadingQuery,
   type SavedPost,
@@ -18,7 +23,7 @@ import type { Workspace } from "../content/model";
 import { researchT } from "./research-i18n";
 import { translator } from "./i18n";
 import { downloadText } from "./files";
-import { Dialog, External } from "./shared";
+import { Dialog, External, useWorkspace } from "./shared";
 
 export function ReadingSearch({
   language,
@@ -92,9 +97,15 @@ export function ReadingPresets({
     </details>
   );
 }
+type CategoryFilter =
+  | { kind: "all" }
+  | { kind: "tag"; value: string }
+  | { kind: "untagged" };
 export function SavedPosts({
   library,
   language,
+  savedLimit = DEFAULT_SAVED_LIMIT,
+  onUpdateLimit,
   tweet,
   preferIncoming,
   defaultTags,
@@ -102,6 +113,8 @@ export function SavedPosts({
 }: {
   library: LibraryPort;
   language: Settings["language"];
+  savedLimit?: number;
+  onUpdateLimit?: (limit: number) => Promise<void>;
   tweet?: Tweet;
   preferIncoming?: boolean;
   defaultTags?: string[];
@@ -126,12 +139,23 @@ export function SavedPosts({
     >(""),
     [message, setMessage] = useState(false),
     [query, setQuery] = useState(""),
-    [tag, setTag] = useState(""),
+    [category, setCategory] = useState<CategoryFilter>({ kind: "all" }),
+    [editingLimit, setEditingLimit] = useState(false),
+    [limitDraft, setLimitDraft] = useState(String(savedLimit)),
+    [limitError, setLimitError] = useState(false),
+    [savingLimit, setSavingLimit] = useState(false),
     [removing, setRemoving] = useState<string | null>(null),
     [discard, setDiscard] = useState(false),
     [imported, setImported] = useState<SavedPost[] | null>(null);
   const fileInput = useRef<HTMLInputElement>(null),
-    tagInput = useRef<HTMLInputElement>(null);
+    tagInput = useRef<HTMLInputElement>(null),
+    limitInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!editingLimit) setLimitDraft(String(savedLimit));
+  }, [savedLimit, editingLimit]);
+  useEffect(() => {
+    if (editingLimit) limitInput.current?.focus();
+  }, [editingLimit]);
   const parsedTags = [
     ...new Set(
       tags
@@ -234,26 +258,143 @@ export function SavedPosts({
   const filtered = entries
     .filter(
       (e) =>
-        (!tag || e.tags.includes(tag)) &&
+        (category.kind === "all" ||
+          (category.kind === "untagged"
+            ? e.tags.length === 0
+            : e.tags.includes(category.value))) &&
         `${e.tweet.text} ${e.tweet.author.name} ${e.tweet.author.handle} ${e.tags.join(" ")} ${e.note}`
           .toLocaleLowerCase()
           .includes(queryText),
     )
     .sort((a, b) => b.savedAt - a.savedAt);
-  const tagOptions = [...new Set(entries.flatMap((e) => e.tags))].sort((a, b) =>
-    a.localeCompare(b, language),
-  );
+  const tagCounts = new Map<string, number>();
+  let untaggedCount = 0;
+  for (const entry of entries) {
+    if (!entry.tags.length) untaggedCount++;
+    for (const value of entry.tags)
+      tagCounts.set(value, (tagCounts.get(value) ?? 0) + 1);
+  }
+  const tagOptions = [
+    ...new Set([
+      ...tagCounts.keys(),
+      ...(category.kind === "tag" ? [category.value] : []),
+    ]),
+  ].sort((a, b) => a.localeCompare(b, language));
+  const overLimit = entries.length > savedLimit;
   return (
     <div className="xt-reading-tools xt-saved-posts">
       <div className="xt-library-meta">
-        <strong>
-          {t("savedCount")} {entries.length} / 100
-        </strong>
+        <div className="xt-library-meta-left">
+          <strong>
+            {t("savedCount")} {entries.length} / {savedLimit}
+          </strong>
+          {overLimit && (
+            <span className="xt-library-over">{t("overLimit")}</span>
+          )}
+          {onUpdateLimit && (
+            <button
+              type="button"
+              className="xt-text-button xt-library-limit-toggle"
+              aria-expanded={editingLimit}
+              aria-controls={`${id}-limit-form`}
+              onClick={() => {
+                setEditingLimit((v) => !v);
+                setLimitDraft(String(savedLimit));
+                setLimitError(false);
+              }}
+            >
+              {t("editLimit")}
+            </button>
+          )}
+        </div>
         <span>
           {t("shownCount")} {filtered.length}
         </span>
       </div>
-      <div className="xt-library-toolbar">
+      {overLimit && (
+        <p className="xt-library-over-note" role="status">
+          {t("overLimitHelp")}
+        </p>
+      )}
+      {editingLimit && onUpdateLimit && (
+        <form
+          id={`${id}-limit-form`}
+          className="xt-library-limit-form"
+          noValidate
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const text = limitDraft.trim();
+            const parsed = text === "" ? null : validSavedLimit(Number(text));
+            if (parsed === null) {
+              setLimitError(true);
+              limitInput.current?.focus();
+              return;
+            }
+            if (savingLimit) return;
+            setSavingLimit(true);
+            setLimitError(false);
+            setError("");
+            setMessage(false);
+            try {
+              await onUpdateLimit(parsed);
+              setEditingLimit(false);
+              setMessage(true);
+            } catch {
+              setError("error");
+            } finally {
+              setSavingLimit(false);
+            }
+          }}
+        >
+          <label htmlFor={`${id}-limit`}>{t("limitLabel")}</label>
+          <div className="xt-library-limit-row">
+            <input
+              ref={limitInput}
+              id={`${id}-limit`}
+              name="saved-limit"
+              type="number"
+              inputMode="numeric"
+              min={MIN_SAVED_LIMIT}
+              max={MAX_SAVED_LIMIT}
+              step={1}
+              value={limitDraft}
+              aria-invalid={limitError || undefined}
+              aria-describedby={limitError ? `${id}-limit-error` : undefined}
+              onChange={(e) => {
+                setLimitDraft(e.target.value);
+                if (limitError) setLimitError(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  setEditingLimit(false);
+                  setLimitError(false);
+                }
+              }}
+            />
+            <button type="submit" className="xt-primary" disabled={savingLimit}>
+              {t("save")}
+            </button>
+            <button
+              type="button"
+              className="xt-secondary"
+              disabled={savingLimit}
+              onClick={() => {
+                setEditingLimit(false);
+                setLimitError(false);
+              }}
+            >
+              {common("cancel")}
+            </button>
+          </div>
+          {limitError && (
+            <p id={`${id}-limit-error`} className="xt-error" role="alert">
+              {t("limitInvalid")}
+            </p>
+          )}
+        </form>
+      )}
+      <search className="xt-library-toolbar">
         <label htmlFor={`${id}-search`}>
           {t("searchLibrary")}
           <input
@@ -268,28 +409,58 @@ export function SavedPosts({
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        <label htmlFor={`${id}-filter`}>
-          {t("filterTag")}
-          <select
-            id={`${id}-filter`}
-            aria-label={t("filterTag")}
-            name="saved-tag-filter"
-            value={tag}
-            onChange={(e) => setTag(e.target.value)}
+        <div
+          className="xt-library-categories"
+          role="group"
+          aria-label={t("filterTag")}
+        >
+          <button
+            type="button"
+            aria-pressed={category.kind === "all"}
+            onClick={() => setCategory({ kind: "all" })}
           >
-            <option value="">{t("allTags")}</option>
-            {[...new Set([...tagOptions, ...(tag ? [tag] : [])])].map(
-              (value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ),
-            )}
-          </select>
-        </label>
-      </div>
+            <span>{t("allSaved")}</span>
+            <span className="xt-pill-count">{entries.length}</span>
+          </button>
+          {tagOptions.map((value) => {
+            const active = category.kind === "tag" && category.value === value;
+            return (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={active}
+                onClick={() =>
+                  setCategory(active ? { kind: "all" } : { kind: "tag", value })
+                }
+              >
+                <span>{value}</span>
+                <span className="xt-pill-count">
+                  {tagCounts.get(value) ?? 0}
+                </span>
+              </button>
+            );
+          })}
+          {(untaggedCount > 0 || category.kind === "untagged") && (
+            <button
+              type="button"
+              aria-pressed={category.kind === "untagged"}
+              onClick={() =>
+                setCategory(
+                  category.kind === "untagged"
+                    ? { kind: "all" }
+                    : { kind: "untagged" },
+                )
+              }
+            >
+              <span>{t("untagged")}</span>
+              <span className="xt-pill-count">{untaggedCount}</span>
+            </button>
+          )}
+        </div>
+      </search>
       <div className="xt-library-actions">
         <button
+          type="button"
           className="xt-secondary"
           disabled={!entries.length || busy}
           onClick={() =>
@@ -303,12 +474,13 @@ export function SavedPosts({
             )
           }
         >
-          <Download size={14} />
+          <Download size={14} aria-hidden="true" />
           {t("exportLibrary")}
         </button>
         {library.restore && (
           <>
             <button
+              type="button"
               className="xt-secondary"
               disabled={!ready || busy}
               onClick={() => {
@@ -319,7 +491,7 @@ export function SavedPosts({
                 fileInput.current?.click();
               }}
             >
-              <Upload size={14} />
+              <Upload size={14} aria-hidden="true" />
               {t("importLibrary")}
             </button>
             <input
@@ -337,7 +509,7 @@ export function SavedPosts({
                 setMessage(false);
                 setImported(null);
                 try {
-                  if (file.size > 3 * 1024 * 1024 || dirty)
+                  if (file.size > SAVED_EXPORT_MAX_BYTES || dirty)
                     throw new Error("invalidLibrary");
                   setImported(readSavedPosts(await file.text()));
                 } catch {
@@ -347,12 +519,13 @@ export function SavedPosts({
             />
           </>
         )}
-        {(query || tag) && (
+        {(query || category.kind !== "all") && (
           <button
+            type="button"
             className="xt-text-button"
             onClick={() => {
               setQuery("");
-              setTag("");
+              setCategory({ kind: "all" });
             }}
           >
             {t("clear")}
@@ -386,6 +559,7 @@ export function SavedPosts({
           </strong>
           <div className="xt-library-actions">
             <button
+              type="button"
               className="xt-primary"
               disabled={busy}
               onClick={async () => {
@@ -400,6 +574,7 @@ export function SavedPosts({
               {t("confirmImport")}
             </button>
             <button
+              type="button"
               className="xt-secondary"
               disabled={busy}
               onClick={() => setImported(null)}
@@ -558,16 +733,24 @@ export function SavedPosts({
             )}
             {!!entry.tags.length && (
               <div className="xt-saved-tags">
-                {entry.tags.map((value) => (
-                  <button
-                    type="button"
-                    key={value}
-                    aria-pressed={tag === value}
-                    onClick={() => setTag(tag === value ? "" : value)}
-                  >
-                    {value}
-                  </button>
-                ))}
+                {entry.tags.map((value) => {
+                  const active =
+                    category.kind === "tag" && category.value === value;
+                  return (
+                    <button
+                      type="button"
+                      key={value}
+                      aria-pressed={active}
+                      onClick={() =>
+                        setCategory(
+                          active ? { kind: "all" } : { kind: "tag", value },
+                        )
+                      }
+                    >
+                      {value}
+                    </button>
+                  );
+                })}
               </div>
             )}
             {entry.note && <p className="xt-saved-note">{entry.note}</p>}
@@ -580,6 +763,7 @@ export function SavedPosts({
                 <p>{t("removeConfirm")}</p>
                 <div className="xt-library-actions">
                   <button
+                    type="button"
                     className="xt-secondary"
                     disabled={busy}
                     onClick={() => setRemoving(null)}
@@ -587,6 +771,7 @@ export function SavedPosts({
                     {common("cancel")}
                   </button>
                   <button
+                    type="button"
                     className="xt-primary"
                     disabled={busy}
                     onClick={async () => {
@@ -607,19 +792,21 @@ export function SavedPosts({
             ) : (
               <div className="xt-library-actions">
                 <button
+                  type="button"
                   className="xt-secondary"
                   disabled={busy}
                   onClick={() => edit(entry)}
                 >
-                  <Pencil size={14} />
+                  <Pencil size={14} aria-hidden="true" />
                   {t("editSaved")}
                 </button>
                 <button
+                  type="button"
                   className="xt-text-button"
                   disabled={busy}
                   onClick={() => setRemoving(entry.tweet.id)}
                 >
-                  <Trash2 size={14} />
+                  <Trash2 size={14} aria-hidden="true" />
                   {t("remove")}
                 </button>
               </div>
@@ -656,7 +843,8 @@ export function SavedDialog({
   const editor = useRef<HTMLDivElement>(null),
     [closing, setClosing] = useState(false),
     [dirty, setDirty] = useState(false);
-  const language = model.snapshot().settings.language,
+  const state = useWorkspace(model),
+    language = state.settings.language,
     t = researchT(language);
   const onDirtyChange = useCallback((next: boolean) => {
     setDirty(next);
@@ -685,10 +873,19 @@ export function SavedDialog({
         >
           <p>{t("discardEdit")}</p>
           <div className="xt-library-actions">
-            <button autoFocus className="xt-secondary" onClick={resume}>
+            <button
+              type="button"
+              autoFocus
+              className="xt-secondary"
+              onClick={resume}
+            >
               {t("keepEditing")}
             </button>
-            <button className="xt-primary" onClick={() => model.open(null)}>
+            <button
+              type="button"
+              className="xt-primary"
+              onClick={() => model.open(null)}
+            >
               {t("discard")}
             </button>
           </div>
@@ -698,6 +895,8 @@ export function SavedDialog({
         <SavedPosts
           library={model.library}
           language={language}
+          savedLimit={state.settings.savedLimit}
+          onUpdateLimit={(savedLimit) => model.update({ savedLimit })}
           tweet={tweet}
           preferIncoming={preferIncoming}
           defaultTags={defaultTags}

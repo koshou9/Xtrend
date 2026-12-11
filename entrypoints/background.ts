@@ -76,7 +76,10 @@ export function createBackgroundHandler(deps: BackgroundDeps = {}) {
   const fetcher = deps.fetcher ?? fetch;
   const preferences = new Preferences(storage),
     cache = new GraphCache(storage),
-    library = new SavedLibrary(storage);
+    library = new SavedLibrary(
+      storage,
+      async () => (await preferences.read()).savedLimit,
+    );
   const engine = new MonitorEngine(
     storage,
     readSettings,

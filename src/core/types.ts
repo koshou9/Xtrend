@@ -79,6 +79,7 @@ export interface Settings {
   edgeHide: boolean;
   dock: "left" | "right" | null;
   rankingFields: Record<RankingField, boolean>;
+  savedLimit: number;
   template: string;
   ai: AiSettings;
   filtering: FilteringSettings;

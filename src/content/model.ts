@@ -106,7 +106,9 @@ export class Workspace {
     account = "anonymous",
   ) {
     this.cache = actions.cache ?? new GraphCache(storage);
-    this.library = actions.library ?? new SavedLibrary(storage);
+    this.library =
+      actions.library ??
+      new SavedLibrary(storage, () => this.state.settings.savedLimit);
     this.state = {
       settings,
       ranked: [],

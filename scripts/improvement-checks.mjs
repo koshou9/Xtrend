@@ -103,7 +103,10 @@ export async function runImprovementChecks({
       await popup
         .getByLabel("Template instructions", { exact: true })
         .fill("Unsaved edit");
-      await tab("About");
+      await popup
+        .locator(".xt-hub-header-tools")
+        .getByRole("button", { name: "About", exact: true })
+        .click();
       await popup
         .getByRole("alertdialog", { name: "Unsaved changes", exact: true })
         .waitFor();
@@ -116,7 +119,10 @@ export async function runImprovementChecks({
           .inputValue(),
         "Unsaved edit",
       );
-      await tab("About");
+      await popup
+        .locator(".xt-hub-header-tools")
+        .getByRole("button", { name: "About", exact: true })
+        .click();
       await popup
         .getByRole("button", { name: "Discard changes", exact: true })
         .click();
@@ -205,7 +211,10 @@ export async function runImprovementChecks({
     async () => {
       await page.goto("https://x.com/home");
       await page.waitForTimeout(2000);
-      await tab("About");
+      await popup
+        .locator(".xt-hub-header-tools")
+        .getByRole("button", { name: "About", exact: true })
+        .click();
       await popup
         .getByRole("button", { name: "Run self-check", exact: true })
         .click();

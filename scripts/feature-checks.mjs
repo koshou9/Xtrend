@@ -365,7 +365,10 @@ export async function runFeatureChecks({
         .last()
         .click();
       await popup.getByText("Saved on this device", { exact: true }).waitFor();
-      await tab("About");
+      await popup
+        .locator(".xt-hub-header-tools")
+        .getByRole("button", { name: "About", exact: true })
+        .click();
       await popup
         .getByRole("heading", {
           name: "Local first. Yours to control.",

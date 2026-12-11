@@ -23,9 +23,15 @@ export async function runCompactPopupChecks({
           await popup
             .locator(".xt-hub-inline-label select")
             .selectOption(theme);
-          for (let index = 0; index < 7; index++) {
+          for (let index = 0; index < 8; index++) {
             if (index === 6)
-              await popup.locator(".xt-hub-header-tools button").last().click();
+              await popup
+                .locator('.xt-hub-header-tools [data-hub-action="settings"]')
+                .click();
+            else if (index === 7)
+              await popup
+                .locator('.xt-hub-header-tools [data-hub-action="about"]')
+                .click();
             else await popup.locator(".xt-hub-tabs button").nth(index).click();
             const geometry = await hub.evaluate((el) => {
               const main = el.querySelector(".xt-hub-main"),
@@ -77,7 +83,9 @@ export async function runCompactPopupChecks({
     `${label} preference dropdowns use bounded aligned fields and preserve native selection`,
     async () => {
       await language.selectOption("en");
-      await popup.locator(".xt-hub-header-tools button").last().click();
+      await popup
+        .locator('.xt-hub-header-tools [data-hub-action="settings"]')
+        .click();
       const fields = popup.locator(".xt-settings .xt-preferences select");
       const bounds = await fields.evaluateAll((selects) =>
         selects.map((el) => {
@@ -157,7 +165,9 @@ export async function runCompactPopupChecks({
             ),
             false,
           );
-        await popup.locator(".xt-hub-header-tools button").last().click();
+        await popup
+          .locator('.xt-hub-header-tools [data-hub-action="settings"]')
+          .click();
         await main.evaluate((el) => {
           el.scrollTop = el.scrollHeight;
         });
@@ -172,7 +182,9 @@ export async function runCompactPopupChecks({
       }
       await popup.setViewportSize({ width: 440, height: 560 });
       await popup.emulateMedia({ forcedColors: "active" });
-      await popup.locator(".xt-hub-header-tools button").last().click();
+      await popup
+        .locator('.xt-hub-header-tools [data-hub-action="settings"]')
+        .click();
       assert.equal(
         await popup
           .locator(".xt-settings .xt-preferences select")

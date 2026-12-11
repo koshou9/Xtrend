@@ -3,6 +3,7 @@ import { researchT } from "./research-i18n";
 import { useRef, useState } from "react";
 import {
   BookOpen,
+  Bookmark,
   Filter,
   Gauge,
   Globe2,
@@ -46,6 +47,7 @@ export function ExtensionHub({
       | "monitor"
       | "appearance"
       | "ai"
+      | "saved"
       | "about"
       | "settings"
     >("filters"),
@@ -79,12 +81,12 @@ export function ExtensionHub({
     }
   };
   const tabs = [
-    { key: "filters", Icon: Filter },
-    { key: "rankings", Icon: Gauge },
-    { key: "monitor", Icon: Radio },
-    { key: "appearance", Icon: Palette },
-    { key: "ai", Icon: Sparkles },
-    { key: "about", Icon: Info },
+    { key: "filters", Icon: Filter, label: "filters" },
+    { key: "rankings", Icon: Gauge, label: "rankings" },
+    { key: "monitor", Icon: Radio, label: "monitor" },
+    { key: "appearance", Icon: Palette, label: "appearance" },
+    { key: "ai", Icon: Sparkles, label: "ai" },
+    { key: "saved", Icon: Bookmark, label: "savedTab" },
   ] as const;
   const Theme =
     settings.theme === "dark"
@@ -120,6 +122,7 @@ export function ExtensionHub({
             <option value="ja">日</option>
           </select>
           <button
+            type="button"
             className="xt-icon"
             aria-label={`${t("theme")}: ${t(settings.theme)}`}
             title={t(settings.theme)}
@@ -134,27 +137,43 @@ export function ExtensionHub({
               }).catch(() => {})
             }
           >
-            <Theme size={18} />
+            <Theme size={18} aria-hidden="true" />
           </button>
           <button
-            className="xt-icon"
+            type="button"
+            className={`xt-icon${tab === "settings" ? " active" : ""}`}
+            data-hub-action="settings"
             aria-label={t("settings")}
+            title={t("settings")}
+            aria-current={tab === "settings" ? "page" : undefined}
             onClick={() => navigate("settings")}
           >
-            <Settings2 size={18} />
+            <Settings2 size={18} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className={`xt-icon${tab === "about" ? " active" : ""}`}
+            data-hub-action="about"
+            aria-label={t("about")}
+            title={t("about")}
+            aria-current={tab === "about" ? "page" : undefined}
+            onClick={() => navigate("about")}
+          >
+            <Info size={18} aria-hidden="true" />
           </button>
         </div>
       </header>
       <nav className="xt-hub-tabs" aria-label="Xtrend">
-        {tabs.map(({ key, Icon }) => (
+        {tabs.map(({ key, Icon, label }) => (
           <button
+            type="button"
             className={tab === key ? "active" : ""}
             aria-current={tab === key ? "page" : undefined}
             key={key}
             onClick={() => navigate(key)}
           >
-            <Icon size={15} />
-            {t(key)}
+            <Icon size={15} aria-hidden="true" />
+            {t(label)}
           </button>
         ))}
       </nav>
@@ -196,6 +215,19 @@ export function ExtensionHub({
             services={services}
           />
         )}
+        {tab === "saved" && (
+          <section className="xt-hub-card">
+            <h1>{researchT(settings.language)("library")}</h1>
+            {services.library && (
+              <SavedPosts
+                library={services.library}
+                language={settings.language}
+                savedLimit={settings.savedLimit}
+                onUpdateLimit={(savedLimit) => update({ savedLimit })}
+              />
+            )}
+          </section>
+        )}
         {tab === "about" && (
           <>
             <section className="xt-hub-card">
@@ -215,15 +247,6 @@ export function ExtensionHub({
                 {t("allSettings")}
               </button>
             </section>
-            {services.library && (
-              <section className="xt-hub-card">
-                <h2>{researchT(settings.language)("library")}</h2>
-                <SavedPosts
-                  library={services.library}
-                  language={settings.language}
-                />
-              </section>
-            )}
             <UtilitiesPanel
               settings={settings}
               update={update}

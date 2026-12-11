@@ -14,6 +14,7 @@ import {
   validateMonitoring,
   validateNotifications,
 } from "./monitor";
+import { DEFAULT_SAVED_LIMIT, validSavedLimit } from "./research";
 
 export const DEFAULT_TEMPLATE =
   "Write a thoughtful, concise reply in {{language}} to this post by {{author}}. Do not invent facts. Return only the reply.\n\n{{text}}";
@@ -57,6 +58,7 @@ export function defaultSettings(
     bark: { enabled: false, server: "https://api.day.app", deviceKey: "" },
     notifications: validateNotifications(null),
     columnRules: {},
+    savedLimit: DEFAULT_SAVED_LIMIT,
   };
 }
 export function validateSettings(input: unknown): Settings {
@@ -167,6 +169,7 @@ export function validateSettings(input: unknown): Settings {
       Number.isFinite(v.position.y)
         ? { x: v.position.x, y: v.position.y }
         : null,
+    savedLimit: validSavedLimit(v.savedLimit) ?? defaults.savedLimit,
     template,
   };
 }

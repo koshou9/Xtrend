@@ -8,7 +8,7 @@ import {
   LIBRARY_KEY,
   readSavedPosts,
 } from "../src/core/research";
-import { defaultSettings } from "../src/core/settings";
+import { defaultSettings, validateSettings } from "../src/core/settings";
 import { MonitorEngine, repeatHit } from "../src/core/monitor";
 import { Workspace } from "../src/content/model";
 import type { Tweet } from "../src/core/types";
@@ -57,7 +57,7 @@ describe("saved-post restore", () => {
       file([entry, { ...entry, note: 5 }]),
       file([entry, entry]),
       file([{ ...entry, savedAt: 9e15 }]),
-      "x".repeat(3 * 1024 * 1024 + 1),
+      "x".repeat(6 * 1024 * 1024 + 1),
     ])
       expect(() => readSavedPosts(text)).toThrow("invalidLibrary");
   });
@@ -95,7 +95,7 @@ describe("saved-post restore", () => {
     const second = new SavedLibrary(storage());
     await expect(
       second.restore(
-        Array.from({ length: 30 }, (_, i) => ({
+        Array.from({ length: 60 }, (_, i) => ({
           ...entry,
           tweet: { ...tweet, id: String(i + 1), text: "x".repeat(100000) },
         })),
@@ -221,7 +221,7 @@ describe("reading improvements", () => {
     const port = storage(),
       library = new SavedLibrary(port),
       long = { ...tweet, text: "x".repeat(100000) };
-    for (let i = 1; i <= 20; i++)
+    for (let i = 1; i <= 52; i++)
       await library.save({
         tweet: { ...long, id: String(i) },
         tags: [],
@@ -231,13 +231,67 @@ describe("reading improvements", () => {
     expect((await library.list())[0]?.tweet.text).toHaveLength(100000);
     await expect(
       library.save({
-        tweet: { ...long, id: "21" },
+        tweet: { ...long, id: "53" },
         tags: [],
         note: "",
         savedAt: at,
       }),
     ).rejects.toThrow("libraryFull");
-    expect(await library.list()).toHaveLength(20);
+    expect(await library.list()).toHaveLength(52);
+  });
+  it("validates custom savedLimit and protects existing items when lowered below count", async () => {
+    expect(defaultSettings().savedLimit).toBe(100);
+    expect(validateSettings({ savedLimit: 10 }).savedLimit).toBe(10);
+    expect(validateSettings({ savedLimit: 2000 }).savedLimit).toBe(2000);
+    for (const bad of [9, 2001, 50.5, NaN, -1, "100"])
+      expect(validateSettings({ savedLimit: bad }).savedLimit).toBe(100);
+
+    let limit = 150;
+    const port = storage(),
+      library = new SavedLibrary(port, () => limit);
+    for (let i = 1; i <= 120; i++)
+      await library.save({
+        tweet: { ...tweet, id: String(i) },
+        tags: ["bulk"],
+        note: `note-${i}`,
+        savedAt: at + i,
+      });
+    expect(await library.list()).toHaveLength(120);
+
+    limit = 10;
+    expect(await library.list()).toHaveLength(120);
+    await library.save({
+      tweet: { ...tweet, id: "1" },
+      tags: ["updated"],
+      note: "edited while over limit",
+      savedAt: at,
+    });
+    expect((await library.list()).find((e) => e.tweet.id === "1")?.note).toBe(
+      "edited while over limit",
+    );
+
+    await expect(
+      library.save({
+        tweet: { ...tweet, id: "999" },
+        tags: [],
+        note: "",
+        savedAt: at,
+      }),
+    ).rejects.toThrow("libraryFull");
+    await expect(
+      library.restore([
+        { tweet: { ...tweet, id: "998" }, tags: [], note: "", savedAt: at },
+      ]),
+    ).rejects.toThrow("libraryFull");
+    await library.restore([
+      { tweet: { ...tweet, id: "1" }, tags: [], note: "old", savedAt: at },
+    ]);
+    expect((await library.list()).find((e) => e.tweet.id === "1")?.note).toBe(
+      "edited while over limit",
+    );
+
+    await library.remove("120");
+    expect(await library.list()).toHaveLength(119);
   });
   it("updates a received batch once and closes the old modal on navigation reset", () => {
     const model = new Workspace(defaultSettings(), storage(), async () => {}, {

@@ -21,7 +21,7 @@ export async function runAuditRuntimeChecks({ check, context, popupURL }) {
       async () => {
         const { version } = JSON.parse(await readFile("package.json", "utf8"));
         await popup
-          .locator(".xt-hub-tabs")
+          .locator(".xt-hub-header-tools")
           .getByRole("button", { name: "About", exact: true })
           .click();
         await popup

@@ -173,13 +173,48 @@ export async function runResearchChecks({ check, context, popupURL, output }) {
         await dialog
           .getByRole("button", { name: "Clear filters", exact: true })
           .click();
+        const untagged = {
+          ...original,
+          tweet: {
+            ...original.tweet,
+            id: "999000000000000002",
+            text: "Untagged saved post",
+            author: {
+              id: "998",
+              name: "Plain Author",
+              handle: "plain_fixture",
+            },
+          },
+          tags: [],
+          note: "No tags yet",
+          savedAt: original.savedAt + 2,
+        };
+        await upload([untagged]);
         await dialog
-          .getByLabel("Filter by tag", { exact: true })
-          .selectOption("research");
-        assert.equal(await cards.count(), 1);
-        await dialog
-          .getByRole("button", { name: "Clear filters", exact: true })
+          .getByRole("button", { name: "Confirm import", exact: true })
           .click();
+        await cards.nth(2).waitFor();
+        const categories = dialog.getByRole("group", {
+          name: "Filter by tag",
+          exact: true,
+        });
+        await categories.getByRole("button", { name: /research/ }).click();
+        assert.equal(await cards.count(), 1);
+        await categories.getByRole("button", { name: /Uncategorized/ }).click();
+        assert.equal(await cards.count(), 1);
+        await categories.getByRole("button", { name: /All/ }).click();
+        assert.equal(await cards.count(), 3);
+        const untaggedCard = dialog.locator(
+          '[data-saved-id="999000000000000002"]',
+        );
+        await untaggedCard
+          .getByRole("button", { name: "Remove", exact: true })
+          .click();
+        await untaggedCard
+          .getByRole("button", { name: "Confirm remove", exact: true })
+          .click();
+        await untaggedCard.waitFor({ state: "detached" });
+        assert.equal(await cards.count(), 2);
         const longCard = dialog.locator('[data-saved-id="999000000000000001"]');
         await longCard.locator(".xt-saved-full summary").click();
         assert.match(
@@ -278,7 +313,63 @@ export async function runResearchChecks({ check, context, popupURL, output }) {
           .getByRole("button", { name: "Cancel", exact: true })
           .click();
         await popup.goto(popupURL);
+        await popup.locator(".xt-hub-header select").selectOption("en");
+        await popup
+          .locator(".xt-hub-tabs")
+          .getByRole("button", { name: "Saved", exact: true })
+          .click();
+        await popup
+          .getByRole("heading", { name: "Saved posts", exact: true })
+          .waitFor();
+        await popup
+          .getByRole("button", { name: "Set limit", exact: true })
+          .click();
+        await popup
+          .getByLabel("Max saved posts (10–2000)", { exact: true })
+          .fill("5");
+        await popup
+          .locator(".xt-library-limit-form")
+          .getByRole("button", { name: "Save", exact: true })
+          .click();
+        await popup
+          .getByRole("alert")
+          .filter({ hasText: "10 and 2000" })
+          .waitFor();
+        await popup
+          .getByLabel("Max saved posts (10–2000)", { exact: true })
+          .fill("150");
+        await popup
+          .locator(".xt-library-limit-form")
+          .getByRole("button", { name: "Save", exact: true })
+          .click();
+        await popup.getByText("Saved 2 / 150", { exact: true }).waitFor();
+        await popup
+          .getByRole("button", { name: "Set limit", exact: true })
+          .click();
+        await popup
+          .getByLabel("Max saved posts (10–2000)", { exact: true })
+          .fill("100");
+        await popup
+          .locator(".xt-library-limit-form")
+          .getByRole("button", { name: "Save", exact: true })
+          .click();
+        await popup.getByText("Saved 2 / 100", { exact: true }).waitFor();
+        await popup
+          .locator(".xt-hub-header-tools")
+          .getByRole("button", { name: "About", exact: true })
+          .click();
+        assert.equal(await popup.locator(".xt-saved-posts").count(), 0);
         await popup.locator(".xt-hub-header select").selectOption("zh");
+        await popup
+          .locator(".xt-hub-tabs")
+          .getByRole("button", { name: "收藏", exact: true })
+          .click();
+        await popup
+          .getByRole("heading", { name: "收藏夹", exact: true })
+          .waitFor();
+        await popup.locator(".xt-extension-hub").screenshot({
+          path: join(output, "saved-popup-zh.png"),
+        });
         await dialog
           .getByRole("heading", { name: "收藏夹", exact: true })
           .waitFor();
